@@ -1,0 +1,427 @@
+/* Shell layout only. Client dimensions of .canvas-area remain Fabric's
+   viewport. Do not transform, scale or filter ancestors of fixed menus. */
+@media (min-width: 769px) {
+  #app .app {
+    --inset: 15px;
+    --props-width: 301px;
+    --bar: clamp(720px, 100% - 566px, 800px);
+    --foot: 54px;
+    --edit-height: 68px;
+    --view-width: 214px;
+    position: relative;
+    background: var(--i7-workspace-bg);
+    color: var(--i7-text);
+  }
+  #app .topbar {
+    height: auto;
+    display: grid;
+    /* Keep the former right-hand allocation for connection and print. */
+    grid-template-columns: max-content minmax(0,1fr) max(283px, (100% - 800px) / 2);
+    column-gap: 24px;
+    padding: var(--inset) 0;
+    background: none;
+    border: none;
+  }
+  #app .topbar > .logo { width: 122px; margin-left: calc(var(--inset) + 5px); }
+  #app :is(.topbar-menu, .topbar-actions, .edit-strip, .canvas-actions, .rail, .props) {
+    background: var(--i7-shell-bg);
+    border: 1px solid var(--i7-shell-border);
+    border-radius: 16px;
+    box-shadow: var(--i7-shell-shadow);
+  }
+  #app .topbar-menu {
+    justify-self: start;
+    max-width: 100%;
+    padding: 6px 9px;
+    min-height: 49px;
+    gap: 2px;
+    justify-content: space-evenly;
+    scrollbar-width: thin;
+  }
+  #app .topbar-menu > .menu-btn {
+    justify-content: center;
+    flex: 1 0 auto;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 7px 6px;
+    gap: 7px;
+    height: 35px;
+    color: var(--i7-text);
+    border-radius: 9px;
+  }
+  #app .topbar-actions {
+    min-width: 0;
+    max-width: calc(100% - var(--inset) - 6px);
+    justify-self: end;
+    margin-right: var(--inset);
+    padding: 6px;
+    gap: 0;
+    min-height: 49px;
+  }
+  @media (min-width: 1200px) {
+    #app .topbar:has(.topbar-actions.has-device) {
+      grid-template-columns: max-content minmax(0,1fr) calc(var(--props-width) + var(--inset));
+    }
+  }
+  #app .topbar-actions.has-device, #app .printer-menu {
+    width: var(--props-width);
+    max-width: 100%;
+  }
+  #app .topbar-actions .chip.connected { flex: 1 1 auto; gap: 5px; padding: 0 6px; }
+  #app .topbar-actions .chip {
+    height: 35px;
+    border: none;
+    padding: 0 8px;
+    font: 600 13px var(--font-ui);
+    color: var(--i7-text);
+    background: transparent;
+    border-radius: 9px;
+    gap: 7px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #app .topbar-actions .chip:not(.connected) { white-space: normal; line-height: 1.15; }
+  #app .chip:not(.connected, .connecting) .dot { display: none; }
+  #app .chip .printer-name { flex: 1 1 auto; min-width: 0; text-align: left; }
+  #app .print-actions { flex: none; margin-left: 7px; height: 35px; }
+  #app .btn-print { padding: 0 10px 0 14px; text-transform: none; letter-spacing: normal; }
+  #app .main {
+    margin: 0 var(--inset) 16px;
+    min-height: 0;
+    min-width: 0;
+  }
+  /* Let the shell scroll only when notices would squeeze out the paper
+     and the fields below the sticky inspector heading. Keep the absolute
+     view controls anchored to the bottom of the full editor. */
+  #app:has(> .app > .browser-warning-region > *) {
+    overflow-y: auto;
+  }
+  #app .app:has(> .browser-warning-region > *) {
+    height: auto;
+    min-height: 100%;
+  }
+  #app .app:has(> .browser-warning-region > *) .main {
+    flex: 1 0 160px;
+    min-height: 160px;
+  }
+  #app .canvas-viewport { background: transparent; }
+  #app .saved-notice { bottom: calc(var(--foot) + var(--edit-height) + 8px); }
+  #app .feed-strip .feed-direction {
+    color: var(--i7-text); padding: 0 0 5px; font-size: 13px;
+  }
+  #app .feed-strip .feed-direction span { color: inherit; }
+  #app .feed-strip svg { width: 18px; height: 18px; }
+  #app .props {
+    width: var(--props-width);
+    background: var(--i7-inspector-bg);
+    scrollbar-width: thin;
+  }
+  #app .rail {
+    width: 110px;
+    padding: 5px 0 8px;
+    gap: 1px;
+    background: var(--i7-rail-bg);
+    scrollbar-width: thin;
+  }
+  #app .rail.collapsed { width: 52px; }
+  #app .rail-head { justify-content: center; padding: 0; border: 0; }
+  #app .rail-head strong { display: none; }
+  #app .rail-head .tool { height: 30px; width: 100%; margin-inline: 6px; }
+  #app .rail .tools {
+    display: flex; flex-direction: column;
+    flex: 1 0 auto; padding: 0 6px; gap: 0;
+  }
+  #app .rail .tools > .tool {
+    flex: 1 0 32px; max-height: 52px;
+    height: auto;
+    border: none; border-radius: 8px;
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: 0 7px;
+    gap: 8px;
+    font: 600 13px var(--font-ui);
+    text-align: left;
+    min-width: 0;
+    color: var(--i7-text);
+  }
+  #app .rail .tools > .tool > svg { flex: none; width: 19px; height: 19px; }
+  #app .rail .tools > .tool > span { overflow-wrap: anywhere; }
+  #app .rail .category-label { flex: 1; justify-content: space-between; gap: 0; }
+  #app .rail:not(.collapsed) .tools > .tool[data-category="time"] {
+    padding: 0 3px 0 7px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  #app .rail:not(.collapsed) .tools > .tool[data-category="time"] > .category-label { gap: 2px; }
+  #app .rail:not(.collapsed) .tools > .tool[data-category="time"] > .category-label > svg {
+    flex: none; width: 12px; height: 12px;
+  }
+  html[lang^="en"] #app .rail:not(.collapsed) .tools > .tool[data-category="time"] > .category-label {
+    white-space: normal;
+  }
+  html[lang^="en"] #app .rail:not(.collapsed) .tools > .tool[data-category="time"] .category-title {
+    min-width: 0; line-height: 1.15; text-wrap: balance;
+  }
+  #app .rail.collapsed .tools > .tool { justify-content: center; padding: 0; }
+  #app .edit-strip {
+    width: var(--bar);
+    align-self: center;
+    flex: none;
+    height: var(--edit-height);
+    padding: 5px 9px;
+    gap: 2px;
+    justify-content: safe center;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  #app .edit-strip .undo-cluster { gap: 2px; flex: 2 0 auto; }
+  #app .edit-strip .divider { height: 34px; margin: 0 4px; background: var(--i7-divider); }
+  #app .edit-strip button {
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    flex: 1 0 auto; width: auto; height: 100%; min-height: 44px; min-width: 36px;
+    padding: 2px 4px; gap: 6px; border: none; border-radius: 9px;
+    font: 600 12px/1.2 var(--font-ui);
+    color: var(--i7-text);
+  }
+  #app .undo-cluster { height: 100%; }
+  #app .edit-strip .caption { display: block; }
+  #app .edit-strip button > svg { height: 20px; width: 20px; }
+  #app .panel-name { gap: 1px; }
+  #app .panel-name svg { width: 12px; height: 12px; }
+  #app .edit-strip button:disabled { color: var(--i7-text-disabled); opacity: 1; }
+
+  /* Both rows are outside the scrolling canvas, including when layers open. */
+  #app .canvas-actions {
+    position: absolute;
+    bottom: var(--foot);
+    left: max(var(--inset), (100% - var(--bar)) / 2 - var(--view-width) - 16px);
+    z-index: 2;
+    width: var(--view-width);
+    height: var(--edit-height);
+    margin: 0;
+    padding: 4px 7px;
+    display: grid;
+    grid-template-columns: 34px 49px 1fr 53px;
+    grid-template-rows: 1fr 1fr;
+    gap: 0;
+  }
+  #app .zoom-cluster { display: contents; }
+  #app .canvas-actions::after {
+    content: ""; position: absolute; left: 8px; right: 8px; top: 50%; height: 1px;
+    background: var(--i7-divider); pointer-events: none;
+  }
+  #app .zoom-cluster button {
+    border: 0; width: 100%; min-width: 0; height: 28px; border-radius: 7px;
+    font: 600 12px var(--font-ui); padding: 0 3px; color: var(--i7-text);
+  }
+  #app .zoom-cluster .z { width: auto; font-size: 12px; }
+  #app .zoom-cluster [data-zoom="fit"] { grid-area: 2 / 1 / 3 / 3; }
+  #app .zoom-cluster [data-zoom="actual"] { grid-area: 1 / 4; }
+  #app .zoom-cluster [data-zoom="in"] { grid-area: 1 / 3; }
+  #app .rotation-cluster {
+    grid-area: 2 / 3 / 3 / 5;
+    background: transparent; border: 0; box-shadow: none; backdrop-filter: none;
+    justify-content: center; border-radius: 0; height: 28px;
+  }
+  #app .rotation-cluster .rotate-paper { min-height: 28px; white-space: nowrap; padding: 0 4px; gap: 3px; }
+  #app .rotation-cluster .launcher { padding-inline: 4px; }
+  #app .rotation-cluster [role="menu"] { bottom: calc(100% + 42px); }
+  #app footer.status {
+    height: var(--foot);
+    background: transparent;
+    border: none;
+    padding: 0 var(--inset);
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+    gap: 6px; overflow: visible;
+    font: 500 12px var(--font-ui);
+    color: var(--i7-text-2);
+  }
+  #app .assist { grid-column: 2; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  #app .snap-toggle {
+    position: relative; height: 32px; padding: 0 12px; letter-spacing: 0;
+    background: transparent; border: 0; border-radius: 9px; color: var(--i7-text-2);
+    font: 600 12px var(--font-ui);
+  }
+  #app .document-status {
+    grid-column: 3; min-width: 0; display: flex; justify-content: flex-end;
+    align-items: center; flex-wrap: wrap; gap: 0 6px; max-height: 100%; overflow: auto;
+    scrollbar-width: thin;
+  }
+  #app .status .doc-chip { margin: 0; min-width: 0; max-width: 100%; color: var(--i7-text-2); }
+  #app .doc-chip button { padding: 0 15px 0 5px; height: 25px; }
+  #app .doc-chip button:hover:enabled { background: var(--i7-hover); color: var(--i7-text); }
+  #app .doc-chip .doc-name { min-width: 4ch; }
+
+  @media (max-width: 1299px) {
+    #app .edit-strip .divider { margin-inline: 2px; }
+  }
+  @media (max-width: 1199px) {
+    #app .app { --inset: 10px; --bar: calc(100% - 2 * var(--inset)); --foot: 78px; --edit-height: 60px; }
+    #app .topbar {
+      grid-template-columns: 1fr 1fr;
+      column-gap: 0;
+      padding: 7px var(--inset) 9px;
+      row-gap: 7px;
+    }
+    #app .topbar > .logo { margin-left: 3px; width: 112px; }
+    #app .topbar-actions { margin: 0; min-height: 43px; padding: 3px 6px; }
+    #app .topbar-menu { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; padding: 3px 6px; min-height: 43px; }
+    #app .main { margin-bottom: 9px; }
+    #app .assist { gap: 2px; }
+    #app .snap-toggle { padding-inline: 6px; }
+    #app .doc-chip button { padding: 0 9px 0 3px; font-size: 11px; }
+    #app .doc-chip button svg { width: 10px; }
+    #app .document-status { justify-content: flex-end; }
+    #app footer.status {
+      grid-template-columns: var(--view-width) minmax(0,1fr) minmax(220px,1fr);
+    }
+    #app .canvas-actions { left: var(--inset); bottom: 6px; height: 66px; }
+  }
+}
+
+/* Shared states must survive the switch to stacked panels. */
+#app .topbar-actions :is(.transport-trigger, .quick-trigger) {
+  flex: 0 0 30px;
+  width: 30px;
+}
+#app .topbar-actions .transport-trigger { align-self: stretch; min-height: 32px; }
+#app .topbar-actions .transport-trigger:enabled:active { background: var(--i7-open-bg); }
+#app .topbar-actions .quick-trigger:enabled:active { background: var(--i7-selected-text); }
+
+/* Behind the content, so the last visible field and its focus ring stay intact. */
+#app .props.more-below {
+  background:
+    linear-gradient(transparent, color-mix(in srgb, var(--i7-text-2) 20%, transparent)) bottom / 100% 14px no-repeat,
+    var(--i7-inspector-bg);
+}
+#app .topbar-menu > .menu-btn:disabled { background: transparent; color: var(--i7-text-disabled); }
+#app .topbar-menu > .menu-btn:hover:enabled { background: var(--i7-hover); }
+#app .topbar-menu > .menu-btn:is(.active,[aria-expanded="true"]):enabled {
+  color: var(--i7-selected-text); background: var(--i7-open-bg);
+}
+#app .topbar-menu > .menu-btn.warning:enabled {
+  color: var(--i7-danger); background: var(--i7-danger-bg);
+}
+#app .chip:enabled:hover { background: var(--i7-hover); }
+#app .chip[aria-expanded="true"] { background: var(--i7-open-bg); color: var(--i7-selected-text); }
+#app .chip.connected { color: var(--i7-success); }
+#app .chip.connected .dot, #app .printer-menu .dot { background: var(--i7-success); }
+#app .chip.connecting .dot { background: var(--i7-accent); }
+#app .chip .batt { color: var(--i7-text-2); }
+#app .chip:disabled:not(.connected) { color: var(--i7-text-disabled); }
+#app .document-status .connection-error, #app .pdf-page-warning[role="alert"] { color: var(--i7-danger); }
+#app .pdf-page-warning[role="status"] { color: var(--i7-warning); }
+#app .pdf-page-bar {
+  --ink: var(--i7-text);
+  --ink-2: var(--i7-text-2);
+  --ink-3: var(--i7-text-disabled);
+  --line-2: var(--i7-input-border);
+  --blue: var(--i7-focus);
+  --raised: var(--i7-white);
+  margin-inline: 8px; background: var(--i7-dialog); border-color: var(--i7-divider);
+  color: var(--i7-text); border-radius: 9px;
+}
+#app .pdf-page-chip { color: var(--i7-text); border-color: var(--i7-input-border); background: var(--i7-white); }
+#app .pdf-page-chip:not(.active):enabled:hover { background: var(--i7-hover); }
+#app .pdf-page-chip.active { background: var(--i7-open-bg); color: var(--i7-selected-text); }
+#app .rail .tool { color: var(--i7-text); }
+#app .rail .tool:is(:hover, :active) { background: var(--i7-hover); border-color: transparent; }
+#app .rail .tool:not(.toggle)[aria-expanded="true"] {
+  background: var(--i7-open-bg); color: var(--i7-selected-text); border-color: var(--i7-selected-border);
+}
+#app .edit-strip button:hover:enabled { background: var(--i7-hover); }
+#app .edit-strip [data-edit="delete"]:enabled:hover { background: var(--i7-danger-bg); color: var(--i7-danger); }
+#app .edit-strip button[aria-expanded="true"]:enabled { background: var(--i7-open-bg); color: var(--i7-selected-text); }
+#app .snap-toggle:not(.on):hover { color: var(--i7-text); background: var(--i7-hover); }
+#app .snap-toggle.on { background: var(--i7-white); color: var(--i7-selected-text); }
+#app .snap-toggle.on::after {
+  content: ""; position: absolute; bottom: 3px; left: calc(50% - 8px);
+  width: 16px; height: 2px; background: var(--i7-status-line); border-radius: 4px;
+}
+#app .doc-state { font-size: 11px; }
+#app .doc-state:not(.loading, .restoring, .dirty-status, .history-error) { color: var(--i7-text-2); }
+#app .doc-state.dirty-status { color: var(--i7-selected-text); }
+#app .doc-state.history-error { color: var(--i7-danger); }
+
+/* Scope the legacy palette to shell menus, without affecting dialog contents. */
+#app :is(.document-menu, .printer-menu, .edit-menu, .tool-menu, .date-time-menu, .language-menu, .quick-menu, .scrim > .menu[role="menu"]) {
+  --raised: var(--i7-dialog);
+  --paper: var(--i7-white);
+  --paper-2: var(--i7-hover);
+  --ink: var(--i7-text);
+  --ink-2: var(--i7-text-2);
+  --ink-3: var(--i7-text-disabled);
+  --line: var(--i7-divider);
+  --line-2: var(--i7-selected-border);
+  --blue: var(--i7-focus);
+  --red-2: var(--i7-danger);
+}
+#app .language-menu::after { border-color: var(--i7-menu-border); }
+#app :is(.document-menu, .printer-menu, .edit-menu, .tool-menu, .date-time-menu, .language-menu, .quick-menu, .scrim > .menu[role="menu"]) {
+  background: var(--i7-dialog); border: 1px solid var(--i7-menu-border);
+  border-radius: 11px; box-shadow: var(--i7-shell-shadow); color: var(--i7-text);
+}
+#app :is(.printer-menu, .edit-menu, .tool-menu, .date-time-menu) button {
+  color: var(--i7-text); border-radius: 7px;
+}
+#app :is(.printer-menu, .edit-menu, .tool-menu, .date-time-menu) button:enabled:hover {
+  background: var(--i7-hover); border-color: var(--i7-input-border);
+}
+#app :is(.edit-menu, .language-menu) button:enabled[aria-checked="true"] {
+  background: var(--i7-open-bg); color: var(--i7-selected-text); border-color: var(--i7-selected-border);
+}
+#app .document-menu .menu-btn { color: var(--i7-text); }
+#app .document-menu .menu-btn.danger:enabled:is(:hover, :focus-visible) {
+  color: var(--i7-danger);
+  background: var(--i7-danger-bg);
+}
+#app .document-menu .menu-btn:disabled {
+  color: var(--i7-text-disabled);
+  background: transparent;
+  opacity: 1;
+}
+#app :is(.topbar-menu .menu-btn, .topbar-actions .chip, .edit-strip button, .rail .tool, .snap-toggle,
+  .doc-chip button, .edit-menu button, .printer-menu button):focus-visible {
+  outline: 2px solid var(--i7-focus); outline-offset: -2px;
+}
+
+@media (max-width: 768px) {
+  #app .app {
+    color: var(--i7-text);
+    background: var(--i7-workspace-bg);
+    /* Let tall notices scroll with the shell if even the canvas floor won't fit. */
+    overflow-y: auto;
+  }
+  #app :is(.topbar, .rail, .edit-strip, footer.status) {
+    --ink: var(--i7-text);
+    --ink-2: var(--i7-text-2);
+    --ink-3: var(--i7-text-disabled);
+    --paper: var(--i7-white);
+    --paper-2: var(--i7-hover);
+    --raised: var(--i7-white);
+    --line: var(--i7-divider);
+    --line-2: var(--i7-input-border);
+    --blue: var(--i7-focus);
+    --green: var(--i7-success);
+    --red-2: var(--i7-danger);
+    background: var(--i7-shell-solid);
+    border-color: var(--i7-divider);
+  }
+  #app .topbar { order: -2; }
+  #app .props { border-color: var(--i7-divider); }
+  #app .feed-strip :is(.feed-direction, .feed-direction span) { color: var(--i7-text); }
+  #app .snap-toggle {
+    position: relative;
+    padding: 5px 7px;
+    border-radius: var(--i7-radius-field);
+    font: 600 11px/1.4 var(--font-ui);
+    color: var(--i7-text-2);
+  }
+  #app .edit-strip { order: -1; }
+  #app .topbar-menu { flex-basis: 185px; }
+  #app .topbar-actions { column-gap: 0; }
+  #app .print-actions { margin-left: 6px; }
+  #app .status .assist { display: flex; flex-wrap: wrap; max-width: 100%; gap: 4px; }
+}

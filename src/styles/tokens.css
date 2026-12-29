@@ -1,0 +1,279 @@
+@import "./controls.css";
+@import "./workspace.css";
+@import "./dialogs.css";
+
+/* Legacy surfaces remain available while I7 is applied in stages. */
+
+:root {
+  /* surfaces */
+  --paper: #f5f1e8;
+  --paper-2: #ede8db;
+  --raised: #fdfbf4;
+  --dialog-backdrop: rgba(26, 22, 17, 0.22);
+
+  /* ink */
+  --ink: #1a1611;
+  --ink-2: #4a443a;
+  --ink-3: #8a8272;
+  --line: #d9d3c5;
+  --line-2: #c7c0ae;
+
+  /* accent + status */
+  --red: #e8442e;
+  --red-2: #c22f1c;
+  --green: #2e7d4f;
+  --blue: #2456a6;
+  --amber: #c77d0a;
+
+  /* decorative stamped shadows disabled */
+  --shadow: none;
+  --shadow-lg: none;
+
+  --r-s: 4px;
+  --r-m: 6px;
+  --r-l: 8px;
+
+  --font-ui: "Archivo", system-ui, sans-serif;
+  --font-display: "Archivo Black", "Archivo", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* I7: action and status colours are independent of the legacy --red. */
+  --i7-text: #19293f;
+  --i7-text-2: #425672;
+  --i7-text-disabled: #53667c;
+  --i7-accent: #185ec8;
+  --i7-focus: #185ec8;
+  --i7-focus-halo: #185ec829;
+  --i7-selected-text: #0f52ae;
+  --i7-input-border: #ccd7e4;
+  --i7-divider: #dbe3ec;
+  --i7-menu-border: #d6dfe9;
+  --i7-open-bg: #e1edfd;
+  --i7-selected-border: #d2deef;
+  --i7-hover: #eaf1f9;
+  --i7-radio-track: #e7edf4;
+  --i7-option-hover: #f6f9fc;
+  --i7-option-hover-text: #223f64;
+  --i7-white: #ffffff;
+  --i7-value-bg: #f9fbfe;
+  --i7-dialog: #fcfdff;
+  --i7-backdrop: #13223b38;
+  --i7-footer: #f5f8fc;
+  --i7-thumb: #e4e7ea;
+  --i7-diagram: linear-gradient(135deg, #eff4fa, #e5ecf4);
+  --i7-success: #18734e;
+  --i7-success-bg: #eaf7f1;
+  --i7-success-border: #b9ddcd;
+  --i7-preview-bg: #e1ecf0;
+  --i7-preview-edge: #cfdee6;
+  --i7-status-line: #346ebb;
+  --i7-rail-bg: linear-gradient(160deg, #ffffffdb, #f6fbffca);
+  --i7-inspector-bg: linear-gradient(165deg, #fffffffa, #f7faffef);
+  --i7-danger: #ac283d;
+  --i7-danger-hover: #901d32;
+  --i7-danger-bg: #fff0f2;
+  --i7-warning: #814900;
+  --i7-warning-bg: #fff5df;
+  --i7-info-bg: #edf4fc;
+  --i7-primary: linear-gradient(130deg, #1468d9, #1755c4);
+  --i7-primary-hover: linear-gradient(130deg, #115dc7, #124aaa);
+  --i7-border-hover: #9eb2ca;
+  --i7-radius-field: 7px;
+
+  --i7-radius-shell: 8px;
+  --i7-radius-menu: 8px;
+  --i7-radius-control: 4px;
+  --i7-shell-border: #f7faff;
+  --i7-shell-solid: #f9fbff;
+  --i7-shell-bg: linear-gradient(120deg,#ffffffea,#f8fbffce 72%,#ffffffd9);
+  --i7-shell-shadow: 0 1px 2px #2439570c, 0 5px 14px -6px #1b34501f;
+  --i7-menu-bg: linear-gradient(120deg,#fffffff7,#f8fbffef 72%,#fffffff2);
+  --i7-glass: blur(15px) saturate(115%);
+  --i7-workspace-fallback: #d7dfe9;
+  --i7-workspace-bg: radial-gradient(ellipse 58% 75% at -2% 0%,#c4e0ffc2 0%,transparent 82%),radial-gradient(ellipse 63% 80% at 100% -7%,#d1dff7ce 0%,transparent 85%),radial-gradient(ellipse 65% 74% at 9% 120%,#d3e7f7bf,transparent 88%),linear-gradient(145deg,#e4ebf4 0%,#d7dfe9 48%,#dbe2eb 84%,#e3eaf4 100%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  /* Mobile browsers: track the dynamic viewport so the collapsing URL bar
+     does not leave the app taller than the visible area. */
+  height: 100dvh;
+}
+
+body {
+  background-color: var(--i7-workspace-fallback);
+  color: var(--i7-text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  overflow: hidden;
+}
+
+#app {
+  height: 100%;
+}
+
+#app:empty {
+  background-image: var(--i7-workspace-bg);
+}
+
+@media (width > 768px) {
+  [data-dialog-handle] {
+    cursor: move;
+  }
+
+  [data-dialog-handle] > :not(button) {
+    cursor: text;
+  }
+}
+
+.dialog-close {
+  /* Keep the former text button footprint when the icon is smaller. */
+  width: 25px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+/* Reserve a consistent gutter for the closed select's indicator. */
+#app select:where(:not([multiple], [size])) {
+  appearance: none;
+  padding-right: 24px;
+  background-image: url("../assets/chevron-down.svg");
+  background-repeat: no-repeat;
+  background-position: right 4px center;
+}
+
+@media (forced-colors: active) {
+  #app select:where(:not([multiple], [size])) {
+    appearance: auto;
+    background-image: none;
+    padding-right: 4px;
+  }
+}
+
+/* Keep the original select, including native type-ahead, selection and change
+   events. Only opt into a styled picker on a desktop with a fine pointer. */
+@supports (appearance: base-select) and selector(select::picker(select)) and selector(select:open) {
+  @media (width > 768px) and (pointer: fine) and (hover: hover) and (forced-colors: none) {
+    /* An outside click should dismiss the top-layer list without activating
+       a button, canvas tool or dialog backdrop underneath it. */
+    #app:has(select:not([multiple], [size]):open)::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+    }
+
+    #app select:where(:not([multiple], [size])) {
+      appearance: base-select;
+      cursor: pointer;
+      line-height: 15px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: center;
+      white-space: nowrap;
+      /* Keep long font names out of the arrow gutter. */
+      overflow: clip;
+      overflow-clip-margin: content-box;
+
+      &.v {
+        line-height: 16px;
+      }
+
+      &:disabled {
+        cursor: default;
+      }
+
+      &::picker-icon {
+        display: none;
+      }
+
+      &::picker(select) {
+        appearance: base-select;
+        margin-block: 4px;
+        width: anchor-size(width);
+        padding: 5px;
+        border: 1px solid var(--i7-menu-border);
+        border-radius: var(--i7-radius-menu);
+        background: var(--i7-dialog);
+        color: var(--i7-text-2);
+        box-shadow: var(--shadow-lg);
+        max-height: min(268px, 40dvh);
+        overflow-y: auto;
+        scroll-padding-block: 5px;
+        overscroll-behavior: contain;
+      }
+
+      option {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 32px;
+        padding: 7px 9px;
+        border-radius: var(--i7-radius-control);
+        font: 12px/1.4 var(--font-ui);
+        white-space: normal;
+        overflow-wrap: anywhere;
+        color: var(--i7-text-2);
+        background: transparent;
+        cursor: pointer;
+
+        &::checkmark {
+          order: 1;
+          flex: none;
+          color: currentColor;
+        }
+
+        &:enabled:checked {
+          color: var(--i7-selected-text);
+          background: var(--i7-open-bg);
+        }
+
+        &:enabled:not(:checked):is(:hover, :focus-visible) {
+          color: var(--i7-text);
+          background: var(--i7-hover);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--i7-focus);
+          outline-offset: -2px;
+        }
+
+        &:disabled {
+          color: var(--i7-text-disabled);
+          cursor: not-allowed;
+        }
+      }
+    }
+
+    /* Keep the prepress processing-mode menu grouped only while it is open. */
+    #app select#pd-post-process:open option {
+      padding-inline-start: 17px;
+    }
+
+    #app select#pd-post-process:open optgroup {
+      font-weight: 700;
+      color: var(--i7-text-disabled);
+      cursor: default;
+    }
+
+    #app select#pd-post-process:open optgroup + optgroup {
+      margin-block-start: 4px;
+      padding-block-start: 4px;
+      border-block-start: 1px solid var(--i7-divider);
+    }
+  }
+}

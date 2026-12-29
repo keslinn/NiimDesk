@@ -1,0 +1,285 @@
+/* I7 shared controls. Component styles still own layout, hit areas and icons.
+   Bind plain commands explicitly: a button may also be a toggle, tab, stepper,
+   canvas tool, thumbnail or menu item with its own state vocabulary. */
+#app button:where(
+  .btn:not([aria-pressed]), .btn-print, .quick-trigger, .quick,
+  .dialog-close, .replace-secondary, .replace-danger, .startup-dismiss,
+  .browser-warning-dismiss, .storage-degradation-dismiss,
+  .save-dialog .actions button, dialog .actions button,
+  [aria-labelledby="new-label-title"] button, .choice, .cancel,
+  .table-confirm-cancel, .table-confirm-apply, .table-cell-apply,
+  .pdf-pages-choose, .pdf-pages-insert, .pdf-pages-dialog .nav-button,
+  .pdf-pages-dialog .selection-actions button, .pdf-page-step, .pdf-recover,
+  .fit-btn, .content-head .edit, .arrange button, .table-actions button,
+  .csv-parts button:not([aria-pressed]),
+  .image-actions button:not([aria-pressed]),
+  .save-preset, .reload-presets, .export-all, .import-presets,
+  .apply-preset, .preset-action, .confirm-preset, .cancel-preset,
+  .refresh, .remove, .add-own, .font-tools button,
+  .card-actions button, .del, .dialog .tools button, .picker .pages button, .row-nav button, .columns button
+) {
+  --face: var(--i7-white);
+  --label: var(--i7-text);
+  --edge: var(--i7-input-border);
+  --hover-face: var(--i7-hover);
+  --hover-edge: var(--i7-border-hover);
+  color: var(--label);
+  background: var(--face);
+  border-color: var(--edge);
+  border-radius: var(--i7-radius-field);
+
+  &:is(.dialog-close, .del, [aria-labelledby="new-label-title"] header button) {
+    --face: transparent;
+    --edge: transparent;
+    --hover-edge: transparent;
+  }
+
+  /* The rename dialog shares the replacement prompt's class, not its risk. */
+  &:is(.btn-print, .quick-trigger, .quick, .btn.primary, .submit, .btn.save,
+      .btn.done, .excel-use, [data-create-label], .rename-dialog .replace-danger,
+      .table-cell-apply, .table-confirm-apply, .pdf-pages-insert, .apply-text) {
+    --face: var(--i7-primary);
+    --label: var(--i7-white);
+    --edge: var(--i7-accent);
+    --hover-face: var(--i7-primary-hover);
+    --hover-edge: var(--i7-selected-text);
+  }
+
+  &.btn-print { border-radius: var(--i7-radius-field) 0 0 var(--i7-radius-field); }
+  &.quick-trigger {
+    border-radius: 0 var(--i7-radius-field) var(--i7-radius-field) 0;
+    border-left-color: var(--i7-selected-text);
+  }
+  &.quick-trigger[aria-expanded="true"] { --face: var(--i7-primary-hover); }
+  &.adv-toggle[aria-expanded="true"] {
+    --face: var(--i7-open-bg);
+    --label: var(--i7-selected-text);
+    --edge: var(--i7-selected-border);
+  }
+  &.special {
+    --edge: var(--i7-warning);
+    --label: var(--i7-warning);
+    --hover-face: var(--i7-warning-bg);
+    --hover-edge: var(--i7-warning);
+  }
+
+  &.del {
+    --label: var(--i7-text-disabled);
+    --hover-face: var(--i7-danger-bg);
+    &:enabled:hover { --label: var(--i7-danger); }
+  }
+
+  &:is(.danger, .remove, .default-remove, .confirm-preset,
+      [data-preset-action="delete"], [data-preset-action="overwrite"],
+      [data-table-action^="delete-"], .calendar [id$="-remove"]) {
+    --label: var(--i7-danger);
+    --hover-face: var(--i7-danger-bg);
+    --hover-edge: var(--i7-danger);
+  }
+
+  &:is(.replace-dialog:not(.rename-dialog) .replace-danger, .table-confirm-apply.danger) {
+    --face: var(--i7-danger);
+    --label: var(--i7-white);
+    --edge: var(--i7-danger);
+    --hover-face: var(--i7-danger-hover);
+    --hover-edge: var(--i7-danger-hover);
+  }
+
+  &:enabled:not([aria-disabled="true"], [aria-busy="true"], [aria-expanded="true"]):hover {
+    background: var(--hover-face);
+    border-color: var(--hover-edge);
+  }
+
+  &:is(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+    background: var(--i7-radio-track);
+    border-color: var(--i7-divider);
+    color: var(--i7-text-disabled);
+    opacity: 1;
+    cursor: default;
+  }
+  &:is([aria-busy="true"], [aria-disabled="true"]) { cursor: wait; }
+  &:focus-visible {
+    outline: 2px solid var(--i7-focus);
+    outline-offset: 1px;
+  }
+  /* Keep the focus ring inside tightly adjoining split-button halves. */
+  &:is(.btn-print, .quick-trigger):focus-visible {
+    outline-color: var(--i7-white);
+    outline-offset: -4px;
+  }
+}
+
+/* Native text entry only. Exclude spinbuttons, Fabric's hidden text editor
+   and the borderless CSV table cells. Keep the select indicator image. */
+#app :where(
+  select:not([multiple], [size]),
+  input:is([type="text"], [type="search"], [type="date"], [type="time"]):not(.number-field *, [role="spinbutton"]),
+  .font-tools input, .rename-dialog input, #new-width, #new-height,
+  textarea.v, #pp-content, dialog textarea, #csv-editor, .table-cell-input, .raw-json
+) {
+  background-color: var(--i7-white);
+  border-color: var(--i7-input-border);
+  border-radius: var(--i7-radius-field);
+  color: var(--i7-text);
+  caret-color: var(--i7-accent);
+
+  &::placeholder { color: var(--i7-text-disabled); opacity: 1; }
+  &:where(:enabled:not([readonly], :focus, [aria-invalid="true"]):hover) { border-color: var(--i7-border-hover); }
+  &[readonly] { background-color: var(--i7-value-bg); color: var(--i7-text-2); }
+  &:disabled {
+    background-color: var(--i7-radio-track);
+    border-color: var(--i7-divider);
+    color: var(--i7-text-disabled);
+    opacity: 1;
+  }
+  &:focus {
+    outline: 2px solid var(--i7-focus);
+    outline-offset: -2px;
+  }
+  &[aria-invalid="true"] {
+    border-color: var(--i7-danger);
+    background-color: var(--i7-danger-bg);
+  }
+}
+
+#app :is(input[type="checkbox"], input[type="radio"], input[type="range"], progress.firmware-progress) {
+  accent-color: var(--i7-accent);
+  &:enabled { cursor: pointer; }
+  &:disabled { cursor: default; }
+  &:focus-visible { outline: 2px solid var(--i7-focus); outline-offset: 2px; }
+}
+
+/* Keep status text, live regions and recovery actions in place. A role of
+   "status" can mean progress, a warning or success, so map by purpose. */
+#app :where(.hint, .own-hint, .qr-note, .stage-note, .link-hint, .outside-paper-note,
+    .eta, .muted, .note, .limits, .offset-note, .lbl em, .font-tools [role="status"],
+    .dialog .tools [role="status"], .save-dialog [role="status"], .quick-menu [role="status"]) {
+  color: var(--i7-text-2);
+}
+#app :where(.startup-notice, .notice:not(.hint), .busy-dialog) {
+  color: var(--i7-text);
+  background: var(--i7-info-bg);
+  border-color: var(--i7-divider);
+}
+#app :where(.preview-updating, .doc-state.loading, .doc-state.restoring, .dialog p.status) {
+  color: var(--i7-selected-text);
+}
+#app .saved-notice { color: var(--i7-white); background: var(--i7-success); }
+#app :where(.browser-warning, .storage-degradation, .storage-warning, .dialog .warning,
+    .dialog .font-warning, .head-warning) {
+  color: var(--i7-warning);
+  background: var(--i7-warning-bg);
+  border-color: var(--i7-warning);
+}
+#app :where(.warn, .warning small, .pdf-hidden-warning, .hint.stale, .props .font-warning,
+    [aria-labelledby="new-label-title"] .settings [role="status"]) {
+  color: var(--i7-warning);
+}
+#app :where([role="alert"], .error, .errors, .validation, .variable-warning, .connection-error,
+    .doc-state.history-error, .range-error, .cell-error, .thumb-error) {
+  color: var(--i7-danger);
+}
+#app :where(.startup-notice[role="alert"], .error, .errors, .validation, .thumb-error,
+    .pdf-pages-dialog .alert) {
+  background: var(--i7-danger-bg);
+  border-color: var(--i7-danger);
+}
+
+/* NumberField receives an input styled by its caller. The font-size editor
+   shares its wrapper class, but the measured value box is a different control. */
+#app .number-field:not(.font-size-field) > input {
+  background: var(--i7-value-bg);
+  color: var(--i7-text);
+  border-color: var(--i7-input-border);
+  border-radius: var(--i7-radius-field);
+  caret-color: var(--i7-accent);
+  &::placeholder { color: var(--i7-text-disabled); opacity: 1; }
+  &:where(:hover:enabled:not([readonly])) { border-color: var(--i7-border-hover); }
+  &:focus {
+    outline: 2px solid var(--i7-focus);
+    outline-offset: -2px;
+    background: var(--i7-white);
+  }
+  &:disabled { background: var(--i7-radio-track); color: var(--i7-text-disabled); }
+  &[aria-invalid="true"] {
+    border-color: var(--i7-danger);
+    background: var(--i7-danger-bg);
+  }
+}
+
+/* Paint the ring last, above both stepper dividers and their hover fills.
+   Browsers without :has() keep the input's own focus outline above. */
+#app .number-field:not(.font-size-field):has(> input:focus) {
+  & > input { outline: none; }
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: var(--i7-radius-field);
+    outline: 2px solid var(--i7-focus);
+    outline-offset: -2px;
+  }
+}
+
+#app .props .v.ro {
+  background: var(--i7-value-bg);
+  color: var(--i7-text-2);
+  border-color: var(--i7-divider);
+  border-radius: var(--i7-radius-field);
+}
+
+/* Single choice: an inset white segment on the grey track. Use the existing
+   selection state; mixed alignment need not have any selected segment. */
+#app :is(.props .seg, .dialog .seg, .dialog .views, .source-bar .modes) {
+  background: var(--i7-radio-track);
+  border: 1px solid var(--i7-radio-track);
+  border-radius: 10px;
+  & > button {
+    background: transparent;
+    color: var(--i7-text);
+    border: 0;
+    border-radius: 8px;
+  }
+  & > button:is([aria-pressed="true"], .active) {
+    background: var(--i7-white);
+    color: var(--i7-selected-text);
+    box-shadow: inset 0 0 0 1px var(--i7-radio-track);
+  }
+  & > button:enabled:not([aria-pressed="true"], .active):hover {
+    background: var(--i7-option-hover);
+    color: var(--i7-option-hover-text);
+  }
+  & > button:disabled { color: var(--i7-text-disabled); opacity: 1; cursor: default; }
+  & > button:focus-visible { outline: 2px solid var(--i7-focus); outline-offset: -2px; }
+}
+
+/* Independent toggles. Exclude canvas guides, menu rows, page and layer marks. */
+#app :is(.props .v.toggle, .csv-expand, .image-actions button[aria-pressed],
+    .dither-toggles button[aria-pressed]) {
+  color: var(--i7-text-2);
+  background: var(--i7-white);
+  border-color: var(--i7-input-border);
+  &:enabled:not([aria-pressed="true"]):hover {
+    color: var(--i7-text);
+    background: var(--i7-hover);
+  }
+  &[aria-pressed="true"] {
+    background: var(--i7-open-bg);
+    color: var(--i7-selected-text);
+    border-color: var(--i7-selected-border);
+  }
+  &[aria-pressed="mixed"] {
+    color: var(--i7-text-2);
+    background: var(--i7-info-bg);
+    border-style: dashed;
+    border-color: var(--i7-border-hover);
+  }
+  &:disabled { color: var(--i7-text-disabled); cursor: default; opacity: .7; }
+  &:focus-visible { outline: 2px solid var(--i7-focus); outline-offset: 1px; }
+}
+
+#app .styles .v.toggle[data-style][aria-pressed="true"] {
+  border: 1px solid var(--i7-selected-border);
+  box-shadow: none;
+}

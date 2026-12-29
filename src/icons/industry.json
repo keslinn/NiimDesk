@@ -1,0 +1,802 @@
+[
+  {
+    "id": "w012",
+    "zh": "当心触电",
+    "en": "High voltage",
+    "categories": [
+      "safety",
+      "electrical"
+    ],
+    "aliases": "电击 高压 电气危险 lightning electric shock electricity",
+    "code": "ISO 7010 W012",
+    "author": "MaxxL",
+    "license": "Public domain",
+    "change": "yellow",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_W012.svg"
+  },
+  {
+    "id": "w017",
+    "zh": "当心高温",
+    "en": "Hot surface",
+    "categories": [
+      "safety",
+      "industry"
+    ],
+    "aliases": "烫伤 高温表面 heat burn",
+    "code": "ISO 7010 W017",
+    "author": "MaxxL",
+    "license": "Public domain",
+    "change": "yellow",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_W017.svg"
+  },
+  {
+    "id": "w024",
+    "zh": "当心夹手",
+    "en": "Hand injury",
+    "categories": [
+      "safety",
+      "industry"
+    ],
+    "aliases": "挤压 伤手 pinch crush",
+    "code": "ISO 7010 W024",
+    "author": "MaxxL",
+    "license": "Public domain",
+    "change": "yellow",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_W024.svg"
+  },
+  {
+    "id": "w014",
+    "zh": "当心叉车",
+    "en": "Forklift warning",
+    "categories": [
+      "safety",
+      "logistics"
+    ],
+    "aliases": "叉车作业 fork lift trucks",
+    "code": "ISO 7010 W014",
+    "author": "MaxxL",
+    "license": "Public domain",
+    "change": "yellow",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_W014.svg"
+  },
+  {
+    "id": "w011",
+    "zh": "当心滑倒",
+    "en": "Slippery floor",
+    "categories": [
+      "safety"
+    ],
+    "aliases": "湿滑 防滑 slip hazard",
+    "code": "ISO 7010 W011",
+    "author": "MaxxL",
+    "license": "Public domain",
+    "change": "yellow",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_W011.svg"
+  },
+  {
+    "id": "w026",
+    "zh": "当心电池充电",
+    "en": "Battery charging hazard",
+    "categories": [
+      "safety",
+      "electrical"
+    ],
+    "aliases": "蓄电池 电池危险 accumulator",
+    "code": "ISO 7010 W026",
+    "author": "MaxxL",
+    "license": "Public domain",
+    "change": "yellow",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_W026.svg"
+  },
+  {
+    "id": "w001",
+    "zh": "一般警告",
+    "en": "General warning",
+    "categories": [
+      "safety"
+    ],
+    "aliases": "注意 警示 危险 danger caution",
+    "code": "ISO 7010 W001",
+    "author": "Maxxl2",
+    "license": "Public domain",
+    "change": "yellow",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_W001.svg"
+  },
+  {
+    "id": "p002",
+    "zh": "禁止吸烟",
+    "en": "No smoking",
+    "categories": [
+      "safety",
+      "fire"
+    ],
+    "aliases": "禁烟 烟草 smoking prohibited cigarette",
+    "code": "ISO 7010 P002",
+    "author": "ISO",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_P002.svg"
+  },
+  {
+    "id": "p010",
+    "zh": "禁止触摸",
+    "en": "Do not touch",
+    "categories": [
+      "safety",
+      "industry"
+    ],
+    "aliases": "禁止接触 手 no touch",
+    "code": "ISO 7010 P010",
+    "author": "ISO",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_P010.svg"
+  },
+  {
+    "id": "p013",
+    "zh": "禁止使用手机",
+    "en": "No mobile phones",
+    "categories": [
+      "safety"
+    ],
+    "aliases": "禁用手机 cellphone smartphone",
+    "code": "ISO 7010 P013",
+    "author": "ISO",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_P013.svg"
+  },
+  {
+    "id": "m014",
+    "zh": "必须戴安全帽",
+    "en": "Wear a hard hat",
+    "categories": [
+      "safety",
+      "industry"
+    ],
+    "aliases": "头部防护 helmet head protection",
+    "code": "ISO 7010 M014",
+    "author": "ISO",
+    "license": "Public domain",
+    "change": "blue",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_M014.svg"
+  },
+  {
+    "id": "m004",
+    "zh": "必须戴护目镜",
+    "en": "Wear eye protection",
+    "categories": [
+      "safety",
+      "lab"
+    ],
+    "aliases": "保护眼睛 护眼 goggles",
+    "code": "ISO 7010 M004",
+    "author": "ISO",
+    "license": "Public domain",
+    "change": "blue",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_M004.svg"
+  },
+  {
+    "id": "m003",
+    "zh": "必须戴耳罩",
+    "en": "Wear ear protection",
+    "categories": [
+      "safety",
+      "industry"
+    ],
+    "aliases": "听力保护 防噪声 hearing earmuffs",
+    "code": "ISO 7010 M003",
+    "author": "ISO",
+    "license": "Public domain",
+    "change": "blue",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_M003.svg"
+  },
+  {
+    "id": "m009",
+    "zh": "必须戴防护手套",
+    "en": "Wear protective gloves",
+    "categories": [
+      "safety",
+      "lab"
+    ],
+    "aliases": "手部防护 耐化学品 hand protection",
+    "code": "ISO 7010 M009",
+    "author": "ISO",
+    "license": "Public domain",
+    "change": "blue",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_M009.svg"
+  },
+  {
+    "id": "f001",
+    "zh": "灭火器",
+    "en": "Fire extinguisher",
+    "categories": [
+      "fire"
+    ],
+    "aliases": "消防 灭火设备 firefighting",
+    "code": "ISO 7010 F001",
+    "author": "MaxxL",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_F001.svg"
+  },
+  {
+    "id": "f002",
+    "zh": "消防软管卷盘",
+    "en": "Fire hose reel",
+    "categories": [
+      "fire"
+    ],
+    "aliases": "消防水带 消火栓 hose",
+    "code": "ISO 7010 F002",
+    "author": "MaxxL",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_F002.svg"
+  },
+  {
+    "id": "e001",
+    "zh": "紧急出口（左）",
+    "en": "Emergency exit left",
+    "categories": [
+      "fire",
+      "safety"
+    ],
+    "aliases": "疏散 安全出口 逃生 escape evacuation",
+    "code": "ISO 7010 E001",
+    "author": "MaxxL",
+    "license": "Public domain",
+    "change": "green",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_E001.svg"
+  },
+  {
+    "id": "e002",
+    "zh": "紧急出口（右）",
+    "en": "Emergency exit right",
+    "categories": [
+      "fire",
+      "safety"
+    ],
+    "aliases": "疏散 安全出口 逃生 escape evacuation",
+    "code": "ISO 7010 E002",
+    "author": "MaxxL",
+    "license": "Public domain",
+    "change": "green",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7010_E002.svg"
+  },
+  {
+    "id": "ghs01",
+    "zh": "爆炸物",
+    "en": "Exploding bomb",
+    "categories": [
+      "chemical"
+    ],
+    "aliases": "爆炸危险 explosive explosion",
+    "code": "GHS01",
+    "author": "Unknown",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:GHS-pictogram-explos.svg"
+  },
+  {
+    "id": "ghs02",
+    "zh": "易燃",
+    "en": "Flame",
+    "categories": [
+      "chemical"
+    ],
+    "aliases": "火焰 着火 flammable fire",
+    "code": "GHS02",
+    "author": "Unknown",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:GHS-pictogram-flamme.svg"
+  },
+  {
+    "id": "ghs03",
+    "zh": "氧化性",
+    "en": "Flame over circle",
+    "categories": [
+      "chemical"
+    ],
+    "aliases": "助燃 氧化剂 oxidizer oxidising",
+    "code": "GHS03",
+    "author": "Unknown",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:GHS-pictogram-rondflam.svg"
+  },
+  {
+    "id": "ghs04",
+    "zh": "加压气体",
+    "en": "Gas cylinder",
+    "categories": [
+      "chemical"
+    ],
+    "aliases": "钢瓶 气瓶 压缩气体 compressed gas",
+    "code": "GHS04",
+    "author": "Unknown",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:GHS-pictogram-bottle.svg"
+  },
+  {
+    "id": "ghs05",
+    "zh": "腐蚀",
+    "en": "Corrosion",
+    "categories": [
+      "chemical"
+    ],
+    "aliases": "腐蚀性 强酸 强碱 corrosive acid",
+    "code": "GHS05",
+    "author": "Unknown",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:GHS-pictogram-acid.svg"
+  },
+  {
+    "id": "ghs06",
+    "zh": "急性毒性",
+    "en": "Skull and crossbones",
+    "categories": [
+      "chemical"
+    ],
+    "aliases": "中毒 有毒 剧毒 骷髅 poison toxic acute toxicity",
+    "code": "GHS06",
+    "author": "Unknown",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:GHS-pictogram-skull.svg"
+  },
+  {
+    "id": "ghs07",
+    "zh": "感叹号",
+    "en": "Exclamation mark",
+    "categories": [
+      "chemical"
+    ],
+    "aliases": "刺激性 有害 irritant harmful",
+    "code": "GHS07",
+    "author": "Unknown",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:GHS-pictogram-exclam.svg"
+  },
+  {
+    "id": "ghs08",
+    "zh": "健康危害",
+    "en": "Health hazard",
+    "categories": [
+      "chemical"
+    ],
+    "aliases": "致癌 呼吸 carcinogen",
+    "code": "GHS08",
+    "author": "Unknown",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:GHS-pictogram-silhouette.svg"
+  },
+  {
+    "id": "ghs09",
+    "zh": "环境危害",
+    "en": "Environment",
+    "categories": [
+      "chemical",
+      "environment"
+    ],
+    "aliases": "水生毒性 污染 aquatic pollution",
+    "code": "GHS09",
+    "author": "Unknown",
+    "license": "Public domain",
+    "change": "red",
+    "url": "https://commons.wikimedia.org/wiki/File:GHS-pictogram-pollu.svg"
+  },
+  {
+    "id": "0621",
+    "zh": "易碎物品",
+    "en": "Fragile",
+    "categories": [
+      "packaging",
+      "logistics"
+    ],
+    "aliases": "轻放 玻璃杯 小心轻放 glass handle with care",
+    "code": "ISO 7000 0621",
+    "author": "Mrmw",
+    "license": "CC0-1.0",
+    "change": "guides",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7000_-_Ref-No_0621.svg"
+  },
+  {
+    "id": "0623",
+    "zh": "此面向上",
+    "en": "This way up",
+    "categories": [
+      "packaging",
+      "logistics"
+    ],
+    "aliases": "向上 正放 upright arrows",
+    "code": "ISO 7000 0623",
+    "author": "Clemenspool",
+    "license": "CC0-1.0",
+    "change": "guides",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7000_-_Ref-No_0623.svg"
+  },
+  {
+    "id": "0626",
+    "zh": "防潮",
+    "en": "Keep dry",
+    "categories": [
+      "packaging",
+      "logistics"
+    ],
+    "aliases": "怕水 雨伞 防雨 umbrella keep away from rain",
+    "code": "ISO 7000 0626",
+    "author": "Mrmw",
+    "license": "CC0-1.0",
+    "change": "guides",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7000_-_Ref-No_0626.svg"
+  },
+  {
+    "id": "0624",
+    "zh": "避免日晒",
+    "en": "Keep away from sunlight",
+    "categories": [
+      "packaging"
+    ],
+    "aliases": "防晒 避光 避免阳光直射 远离阳光 怕晒 protect from sun sunlight direct sunshine",
+    "code": "ISO 7000 0624",
+    "author": "Mrmw",
+    "license": "CC0-1.0",
+    "change": "guides",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7000_-_Ref-No_0624.svg"
+  },
+  {
+    "id": "2406",
+    "zh": "禁止使用叉车",
+    "en": "Do not use forklift",
+    "categories": [
+      "packaging",
+      "logistics"
+    ],
+    "aliases": "禁止叉运 no fork lift trucks",
+    "code": "ISO 7000 2406",
+    "author": "Mrmw",
+    "license": "CC0-1.0",
+    "change": "guides",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7000_-_Ref-No_2406.svg"
+  },
+  {
+    "id": "0011",
+    "zh": "电动机",
+    "en": "Electric motor",
+    "categories": [
+      "electrical",
+      "industry"
+    ],
+    "aliases": "马达 电机 electric drive",
+    "code": "ISO 7000 0011",
+    "author": "Mrmw",
+    "license": "CC0-1.0",
+    "change": "guides",
+    "url": "https://commons.wikimedia.org/wiki/File:ISO_7000_-_Ref-No_0011.svg"
+  },
+  {
+    "id": "centreofgravity",
+    "zh": "重心",
+    "en": "Centre of gravity",
+    "categories": [
+      "packaging",
+      "logistics"
+    ],
+    "aliases": "重心位置 center of gravity",
+    "code": "",
+    "author": "Sigmavarialia",
+    "license": "Public domain",
+    "change": "viewBox",
+    "url": "https://commons.wikimedia.org/wiki/File:CentreOfGravity.svg"
+  },
+  {
+    "id": "esd-susceptible",
+    "zh": "静电敏感",
+    "en": "ESD susceptible",
+    "categories": [
+      "electrical",
+      "safety"
+    ],
+    "aliases": "防静电 电子元件 静电放电 electrostatic sensitive",
+    "code": "",
+    "author": "Inductiveload",
+    "license": "Public domain",
+    "change": "esd",
+    "url": "https://commons.wikimedia.org/wiki/File:ESD_(Susceptible).svg"
+  },
+  {
+    "id": "mdi-forklift",
+    "zh": "叉车",
+    "en": "Forklift",
+    "categories": [
+      "logistics",
+      "industry"
+    ],
+    "aliases": "叉车搬运 fork lift",
+    "code": "",
+    "author": "GreenTurtwig",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/forklift.svg"
+  },
+  {
+    "id": "mdi-robot-industrial",
+    "zh": "工业机器人",
+    "en": "Industrial robot",
+    "categories": [
+      "industry"
+    ],
+    "aliases": "机械臂 自动化 robot arm automation",
+    "code": "",
+    "author": "Michael Richins",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/robot-industrial.svg"
+  },
+  {
+    "id": "mdi-pipe-valve",
+    "zh": "管道阀门",
+    "en": "Pipe valve",
+    "categories": [
+      "industry"
+    ],
+    "aliases": "阀门 水管 plumbing",
+    "code": "",
+    "author": "Michael Irigoyen",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/pipe-valve.svg"
+  },
+  {
+    "id": "mdi-chip",
+    "zh": "芯片",
+    "en": "Chip",
+    "categories": [
+      "electrical"
+    ],
+    "aliases": "集成电路 微芯片 ic semiconductor",
+    "code": "",
+    "author": "Austin Andrews",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/chip.svg"
+  },
+  {
+    "id": "mdi-soldering-iron",
+    "zh": "电烙铁",
+    "en": "Soldering iron",
+    "categories": [
+      "electrical",
+      "industry"
+    ],
+    "aliases": "焊接 焊锡 solder",
+    "code": "",
+    "author": "Simran",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/soldering-iron.svg"
+  },
+  {
+    "id": "mdi-fan",
+    "zh": "风扇",
+    "en": "Fan",
+    "categories": [
+      "electrical",
+      "industry"
+    ],
+    "aliases": "散热 通风 cooling ventilation",
+    "code": "",
+    "author": "Austin Andrews",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/fan.svg"
+  },
+  {
+    "id": "mdi-safety-goggles",
+    "zh": "护目镜",
+    "en": "Safety goggles",
+    "categories": [
+      "lab",
+      "safety"
+    ],
+    "aliases": "防护眼镜 glasses",
+    "code": "",
+    "author": "Michael Irigoyen",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/safety-goggles.svg"
+  },
+  {
+    "id": "mdi-truck-cargo-container",
+    "zh": "集装箱货车",
+    "en": "Container truck",
+    "categories": [
+      "logistics"
+    ],
+    "aliases": "货运 运输 cargo shipping",
+    "code": "",
+    "author": "Colton Wiscombe",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/truck-cargo-container.svg"
+  },
+  {
+    "id": "mdi-test-tube",
+    "zh": "试管",
+    "en": "Test tube",
+    "categories": [
+      "lab"
+    ],
+    "aliases": "实验 检测 sample",
+    "code": "",
+    "author": "Kai Faust",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/test-tube.svg"
+  },
+  {
+    "id": "mdi-microscope",
+    "zh": "显微镜",
+    "en": "Microscope",
+    "categories": [
+      "lab",
+      "medical"
+    ],
+    "aliases": "光学 观察 optics",
+    "code": "",
+    "author": "Simran",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/microscope.svg"
+  },
+  {
+    "id": "mdi-flask",
+    "zh": "锥形瓶",
+    "en": "Flask",
+    "categories": [
+      "lab"
+    ],
+    "aliases": "烧瓶 化学 实验 chemistry beaker",
+    "code": "",
+    "author": "Austin Andrews",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/flask.svg"
+  },
+  {
+    "id": "mdi-thermometer",
+    "zh": "温度计",
+    "en": "Thermometer",
+    "categories": [
+      "lab",
+      "medical"
+    ],
+    "aliases": "体温 测温 temperature",
+    "code": "",
+    "author": "Austin Andrews",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/thermometer.svg"
+  },
+  {
+    "id": "mdi-medical-bag",
+    "zh": "急救箱",
+    "en": "Medical bag",
+    "categories": [
+      "medical",
+      "fire"
+    ],
+    "aliases": "医药箱 急救包 first aid kit",
+    "code": "",
+    "author": "Thomas Hunsaker",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/medical-bag.svg"
+  },
+  {
+    "id": "mdi-face-mask",
+    "zh": "防护口罩",
+    "en": "Face mask",
+    "categories": [
+      "medical",
+      "lab"
+    ],
+    "aliases": "防疫 医用 surgical mask",
+    "code": "",
+    "author": "Michael Irigoyen",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/face-mask.svg"
+  },
+  {
+    "id": "mdi-wheelchair-accessibility",
+    "zh": "轮椅无障碍",
+    "en": "Wheelchair access",
+    "categories": [
+      "medical"
+    ],
+    "aliases": "无障碍设施 accessibility",
+    "code": "",
+    "author": "Doug C. Hardester",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/wheelchair-accessibility.svg"
+  },
+  {
+    "id": "mdi-recycle-variant",
+    "zh": "循环利用",
+    "en": "Recycle",
+    "categories": [
+      "environment"
+    ],
+    "aliases": "环保 回收 再生 recycling",
+    "code": "",
+    "author": "Moma Design Studio",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/recycle-variant.svg"
+  },
+  {
+    "id": "mdi-trash-can",
+    "zh": "垃圾桶",
+    "en": "Waste bin",
+    "categories": [
+      "environment"
+    ],
+    "aliases": "垃圾分类 废弃物 trash can waste disposal",
+    "code": "",
+    "author": "GreenTurtwig",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/trash-can.svg"
+  },
+  {
+    "id": "mdi-hammer",
+    "zh": "锤子",
+    "en": "Hammer",
+    "categories": [
+      "industry"
+    ],
+    "aliases": "工具 榔头 tool",
+    "code": "",
+    "author": "Google",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/hammer.svg"
+  },
+  {
+    "id": "mdi-barcode-scan",
+    "zh": "扫描条码",
+    "en": "Barcode scan",
+    "categories": [
+      "logistics"
+    ],
+    "aliases": "条形码 扫码 scanner",
+    "code": "",
+    "author": "Simran",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/barcode-scan.svg"
+  },
+  {
+    "id": "mdi-package-variant-closed",
+    "zh": "包装箱",
+    "en": "Closed box",
+    "categories": [
+      "packaging",
+      "logistics"
+    ],
+    "aliases": "纸箱 快递 包裹 carton package parcel",
+    "code": "",
+    "author": "Austin Andrews",
+    "license": "Apache-2.0",
+    "change": "markup",
+    "url": "https://github.com/Templarian/MaterialDesign-SVG/blob/v7.4.47/svg/package-variant-closed.svg"
+  }
+]

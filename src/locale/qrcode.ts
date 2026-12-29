@@ -1,0 +1,26 @@
+export const qrText = {
+  zh_cn: {
+    name: "二维码", content: "内容", mode: "编码模式", level: "纠错等级", version: "二维码版本", auto: "自动",
+    modes: { Byte: "字节", Numeric: "数字", Alphanumeric: "字母数字", Kanji: "汉字（Kanji）" },
+    bytes: "字节模式支持 UTF-8 文本，也可输入 hex: 后接十六进制字节。",
+    empty: "请输入二维码内容。", settings: "请选择有效的二维码模式、纠错等级和版本。",
+    separators: (format: string) => `纯数字二维码不支持分隔符，请改用 ${format}。`,
+    digits: "纯数字二维码仅支持 0–9，请检查内容和前缀。",
+    numeric: "数字模式仅支持数字 0–9。", alphanumeric: "字母数字模式支持大写英文字母、数字、空格及 $%*+-./:。",
+    kanji: "汉字模式需要可用 QR Kanji 编码的双字节 Shift JIS 字符。",
+    hex: "hex: 后须填写完整的十六进制字节，每个字节两位。", capacity: "内容超过二维码容量。请缩短内容或更改版本或纠错等级。",
+    small: (n: number) => `此二维码的码框边长至少需要 ${n} 像素。`, row: (n: number) => `第 ${n} 行：`,
+  },
+  en: {
+    name: "QR code", content: "Content", mode: "Encoding mode", level: "Error correction", version: "QR version", auto: "Auto",
+    modes: { Byte: "Byte", Numeric: "Numeric", Alphanumeric: "Alphanumeric", Kanji: "Kanji" },
+    bytes: "Byte mode accepts UTF-8 text or hex: followed by hexadecimal bytes.",
+    empty: "Enter QR code content.", settings: "Choose a valid QR mode, correction level and version.",
+    separators: (format: string) => `Remove separators for Numeric QR. Use ${format}.`,
+    digits: "Numeric QR codes accept only 0–9. Check the content and prefix.",
+    numeric: "Numeric mode accepts digits 0–9 only.", alphanumeric: "Alphanumeric mode accepts A–Z, digits, spaces and $%*+-./:.",
+    kanji: "Kanji mode requires double-byte Shift JIS characters supported by QR Kanji encoding.",
+    hex: "Enter complete two-digit hexadecimal bytes after hex:.", capacity: "Content exceeds QR capacity. Shorten it or change the version or correction level.",
+    small: (n: number) => `This QR code needs a symbol side of at least ${n} pixels.`, row: (n: number) => `Row ${n}: `,
+  },
+};

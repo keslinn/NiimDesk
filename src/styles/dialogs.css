@@ -1,0 +1,106 @@
+/* Opt in per window. Keep editor chrome and artwork outside this palette. Position, stacking and transforms belong to each
+   existing dialog and its drag/focus actions. */
+#app [data-i7-dialog] {
+  --ink: var(--i7-text);
+  --ink-2: var(--i7-text-2);
+  --ink-3: var(--i7-text-disabled);
+  --line: var(--i7-divider);
+  --line-2: var(--i7-input-border);
+  --paper: var(--i7-value-bg);
+  --paper-2: var(--i7-hover);
+  --raised: var(--i7-white);
+  --blue: var(--i7-focus);
+  --green: var(--i7-success);
+  --amber: var(--i7-warning);
+  --red: var(--i7-danger);
+  --red-2: var(--i7-danger);
+  --r-s: var(--i7-radius-field);
+  color: var(--i7-text);
+  background: var(--i7-dialog);
+  border: 1px solid var(--i7-menu-border);
+  border-radius: 15px;
+  box-shadow: var(--i7-shell-shadow);
+  min-width: 0;
+  scrollbar-width: thin;
+}
+#app [data-i7-dialog] :is(.body, .content, .icons, nav, .own-grid) {
+  scrollbar-width: thin;
+}
+#app [data-i7-dialog] :is(.dlg-head, header, h3[data-dialog-handle]) {
+  background: linear-gradient(120deg, var(--i7-white), var(--i7-footer));
+  border-bottom: 1px solid var(--i7-divider);
+  padding: 12px 18px;
+  min-height: 54px;
+  gap: 10px;
+}
+#app [data-i7-dialog] :is(header h2, .dlg-head b, .dlg-head h3, h3[data-dialog-handle]) {
+  color: var(--i7-text);
+  font: 650 16px/1.4 var(--font-ui);
+  text-transform: none;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+#app [data-i7-dialog] :is(.dialog-close, header button[aria-label]) {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+#app [data-i7-dialog] :is(footer, .dlg-foot) {
+  padding: 12px 18px;
+  border-top: 1px solid var(--i7-divider);
+  background: var(--i7-footer);
+  gap: 10px;
+}
+#app [data-i7-dialog] :is(.btn, .cancel, .actions button, footer button) {
+  min-height: 32px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+#app [data-i7-dialog] :is(.hint, .notice, .warning, .error, [role="alert"], [role="status"]) {
+  overflow-wrap: anywhere;
+}
+#app [data-i7-dialog] :is(.error, [role="alert"]) {
+  font: 500 13px/1.45 var(--font-ui);
+  color: var(--i7-danger);
+}
+#app [data-i7-dialog] :is(.btn, .dialog-close, summary, a, nav button):focus-visible {
+  outline: 2px solid var(--i7-focus);
+  outline-offset: 1px;
+}
+#app [data-i7-dialog="busy"] { background: var(--i7-info-bg); }
+#app [data-i7-dialog]:is(.replace-dialog, .save-dialog) .outside-paper-note {
+  color: var(--i7-warning);
+  background: var(--i7-warning-bg);
+  padding: 8px 10px;
+  border-radius: 7px;
+}
+
+@media (max-width: 590px), (max-height: 500px) {
+  #app [data-i7-dialog] :is(.dlg-head, header, h3[data-dialog-handle], footer, .dlg-foot) {
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+}
+
+/* Workflow forms keep their own validation, current row and busy markers. */
+#app [data-i7-dialog] :is(.cell-label, .selection-summary, .section-title) { color: var(--i7-text); }
+#app [data-i7-dialog] .validation { font: 500 12px/1.45 var(--font-ui); }
+#app [data-i7-dialog="pdf"] .thumb-button:focus-visible { outline: 2px solid var(--i7-focus); }
+#app [data-i7-dialog="pdf"] .thumb-error { color: var(--i7-danger); }
+#app [data-i7-dialog="data"] .columns button:not(.special) { color: var(--i7-selected-text); }
+#app [data-i7-dialog="device"] .danger:not(:disabled) { border-color: var(--i7-danger); }
+
+/* A saved label is identified by its stored version in both views. */
+#app [data-i7-dialog] .editing-badge {
+  display: inline-block;
+  flex: none;
+  padding: 2px 6px;
+  background: var(--i7-open-bg);
+  color: var(--i7-selected-text);
+  border-radius: 5px;
+  font: 600 11px/1.35 var(--font-ui);
+  white-space: nowrap;
+}

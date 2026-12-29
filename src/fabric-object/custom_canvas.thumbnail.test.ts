@@ -1,0 +1,189 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as fabric from "fabric";
+import { configureFabric } from "$/defaults";
+import { CustomCanvas } from "$/fabric-object/custom_canvas";
+import type { LabelProps } from "$/types";
+
+const label = (patch: Partial<LabelProps> = {}): LabelProps => ({
+  printDirection: "left",
+  dpmm: 8,
+  size: { width: 240, height: 96 },
+  shape: "rect",
+  split: "vertical",
+  splitParts: 2,
+  tailPos: "right",
+  tailLength: 0,
+  mirror: "none",
+  ...patch,
+});
+
+const rect = (left: number, top: number, fill: string) => {
+  const object = new fabric.Rect({
+    left,
+    top,
+    width: 30,
+    height: 20,
+    originX: "left",
+    originY: "top",
+    strokeWidth: 0,
+    fill,
+  });
+  object.setCoords();
+  return object;
+};
+
+let canvases: CustomCanvas[] = [];
+
+beforeEach(() => {
+  configureFabric();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+    return new Proxy({
+      canvas: this,
+      save() {},
+      restore() {},
+      transform() {},
+      getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
+  });
+});
+
+afterEach(() => {
+  canvases.forEach(canvas => {
+    try {
+      canvas.destroy();
+    } catch {
+      // The happy-dom test canvas may already be torn down.
+    }
+  });
+  canvases = [];
+  vi.restoreAllMocks();
+});
+
+const makeCanvas = (props: LabelProps = label()) => {
+  const element = document.createElement("canvas");
+  document.body.appendChild(element);
+  const canvas = new CustomCanvas(element, { width: props.size.width, height: props.size.height });
+  canvas.setLabelProps(props);
+  canvas.setEditorPadding(20);
+  canvases.push(canvas);
+  return canvas;
+};
+
+const stateOf = (canvas: CustomCanvas) => ({
+  objects: canvas.getObjects(),
+  active: canvas.getActiveObject(),
+  viewportTransform: canvas.viewportTransform,
+  vptCoords: structuredClone(canvas.vptCoords),
+  width: canvas.width,
+  height: canvas.height,
+  retina: canvas.enableRetinaScaling,
+  skipControlsDrawing: (canvas as unknown as { skipControlsDrawing: boolean }).skipControlsDrawing,
+});
+
+describe("pending-object thumbnail rendering", () => {
+  it("paints live objects plus pending objects with Fabric's crop view and restores the canvas", () => {
+    const canvas = makeCanvas();
+    const live = rect(20, 20, "red");
+    const pending = rect(120, 40, "blue");
+    canvas.add(live);
+    canvas.setActiveObject(live);
+    const before = stateOf(canvas);
+    const original = CustomCanvas.prototype._renderObjects;
+    const observed: {
+      objects: fabric.FabricObject[];
+      width: number;
+      height: number;
+      activeObjectCount: number | undefined;
+      liveActive: unknown;
+    }[] = [];
+    vi.spyOn(CustomCanvas.prototype, "_renderObjects").mockImplementation(function (
+      this: CustomCanvas,
+      ctx,
+      objects,
+    ) {
+      observed.push({
+        objects: [...objects],
+        width: this.width,
+        height: this.height,
+        activeObjectCount: (this as unknown as { renderActiveObjectCount?: number }).renderActiveObjectCount,
+        liveActive: this.getActiveObject(),
+      });
+      return original.call(this, ctx, objects);
+    });
+
+    const crop = canvas.getLabelCrop();
+    const rendered = canvas.toCanvasElementWithObjects(0.5, crop, [pending], 2);
+
+    expect(rendered.width).toBe(120);
+    expect(rendered.height).toBe(48);
+    expect(observed).toHaveLength(1);
+    expect(observed[0].objects).toEqual([live, pending]);
+    expect(observed[0].width).toBe(120);
+    expect(observed[0].height).toBe(48);
+    expect(observed[0].activeObjectCount).toBe(2);
+    expect(observed[0].liveActive).toBe(live);
+    expect(pending.canvas).toBeUndefined();
+
+    const after = stateOf(canvas);
+    expect(after.objects).toEqual(before.objects);
+    expect(after.active).toBe(before.active);
+    expect(after.viewportTransform).toBe(before.viewportTransform);
+    expect(after.vptCoords).toEqual(before.vptCoords);
+    expect(after.width).toBe(before.width);
+    expect(after.height).toBe(before.height);
+    expect(after.retina).toBe(before.retina);
+    expect(after.skipControlsDrawing).toBe(before.skipControlsDrawing);
+  });
+
+  it("skips mirror guides for a multi-page result while preserving the live selection", () => {
+    const canvas = makeCanvas(label({ splitParts: 2, mirror: "copy" }));
+    const live = rect(20, 20, "red");
+    const pending = rect(120, 40, "blue");
+    canvas.add(live);
+    canvas.setActiveObject(live);
+    const before = stateOf(canvas);
+    const guides = vi.spyOn(canvas, "getMirroredObjectCoords");
+    const crop = canvas.getLabelCrop();
+
+    canvas.toCanvasElementWithObjects(1, crop, [pending], 2);
+    expect(guides).not.toHaveBeenCalled();
+
+    canvas.toCanvasElementWithObjects(1, crop, [pending], 1);
+    expect(guides).toHaveBeenCalledWith(live);
+    expect(guides).toHaveBeenCalledWith(pending);
+    expect(canvas.getActiveObject()).toBe(live);
+    expect(stateOf(canvas)).toEqual(before);
+  });
+
+  it("restores the canvas and clears the detached canvas when painting throws", () => {
+    const canvas = makeCanvas();
+    const live = rect(20, 20, "red");
+    const pending = rect(120, 40, "blue");
+    canvas.add(live);
+    canvas.setActiveObject(live);
+    const before = stateOf(canvas);
+    const created: HTMLCanvasElement[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+      created.push(this);
+      return new Proxy({
+        canvas: this,
+        save() {},
+        restore() {},
+        transform() {},
+        getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+      }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
+    });
+    vi.spyOn(CustomCanvas.prototype, "_renderObjects").mockImplementation(() => {
+      throw new Error("paint failed");
+    });
+
+    expect(() => canvas.toCanvasElementWithObjects(0.5, canvas.getLabelCrop(), [pending]))
+      .toThrow("paint failed");
+    expect(created).toHaveLength(1);
+    expect(created[0].width).toBe(0);
+    expect(created[0].height).toBe(0);
+    expect(stateOf(canvas)).toEqual(before);
+    expect(pending.canvas).toBeUndefined();
+  });
+});

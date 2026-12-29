@@ -1,0 +1,172 @@
+--- a/dist/index.web.js
++++ b/dist/index.web.js
+@@ -400 +400 @@
+-function tokenize(source, initialSyntax = {}) {
++function tokenize(source, initialSyntax = {}, fileBytes) {
+@@ -408 +408,2 @@
+-	let index = 0;
++	// Consume a UTF-8 signature only at byte zero; command spans keep file offsets.
++	let index = fileBytes?.[0] === 0xef && fileBytes[1] === 0xbb && fileBytes[2] === 0xbf ? 3 : 0;
+@@ -463 +464,10 @@
+-		const rawParameters = source.slice(parameterStart, end);
++		let rawParameters = source.slice(parameterStart, end);
++		// Binary command lengths count octets, even when the octets resemble UTF-8.
++		// Decode text only after token boundaries and source spans are established.
++		if (fileBytes && binaryEnd === undefined && /[^\x00-\x7f]/.test(rawParameters)) {
++			try {
++				rawParameters = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fileBytes.subarray(parameterStart, end));
++			} catch {
++				diagnostics.push(diagnostic$1("INVALID_TEXT_ENCODING", "Invalid UTF-8 in a text parameter.", { start: boundary, end }, "error", canonical));
++			}
++		}
+@@ -605 +615 @@
+-	const tokenized = tokenize(source, options.initialSyntax);
++	const tokenized = tokenize(source, options.initialSyntax, options.fileBytes);
+@@ -4444 +4454,4 @@
+-	if (x < 0 || y < 0 || x >= raster.width || y >= raster.height) return;
++	if (x < 0 || y < 0 || x >= raster.width || y >= raster.height) {
++		raster.measurePaint?.(x, y, 1, 1);
++		return;
++	}
+@@ -4451,0 +4465 @@
++	raster.measurePaint?.(x, y, width, height);
+@@ -4554,0 +4569 @@
++	target.measurePaint?.(x, y, orientedWidth, orientedHeight);
+@@ -5852 +5867 @@
+-	const dotsPerMillimeter = dpi === 150 ? 6 : dpi === 200 ? 8 : dpi === 300 ? 12 : 24;
++	const dotsPerMillimeter = options.documentDpmm ?? (dpi === 150 ? 6 : dpi === 200 ? 8 : dpi === 300 ? 12 : 24);
+@@ -7314,4 +7329,8 @@
+-		return this.cachedGlyph(key, width, height, () => this.builtIn.then((font) => font ? rasterizeOutline(font, character, width, height, {
+-			verticalScale: TEX_GYRE_HEROS_VERTICAL_SCALE,
+-			topOffsetRatio: TEX_GYRE_HEROS_TOP_OFFSET_RATIO
+-		}) : void 0));
++		return this.cachedGlyph(key, width, height, async () => {
++			const font = await this.builtIn;
++			const outline = font && rasterizeOutline(font, character, width, height, {
++				verticalScale: TEX_GYRE_HEROS_VERTICAL_SCALE,
++				topOffsetRatio: TEX_GYRE_HEROS_TOP_OFFSET_RATIO
++			});
++			return outline ?? this.provider?.residentGlyph?.(character, width, height);
++		});
+@@ -17073,0 +17093 @@
++	raster.measurePaint?.(x, y, width, height);
+@@ -19538 +19558,2 @@
+-	if (options.initialRaster) blitRaster(raster, options.initialRaster, 0, 0);
++	if (options.measurePaint) raster.measurePaint = options.measurePaint;
++	if (options.initialRaster) blitRaster(raster, options.initialRaster, options.originX ?? 0, options.originY ?? 0);
+@@ -19838,0 +19860,44 @@
++// Measure before the page clips drawing primitives or mirrors the finished raster.
++async function renderWithPaperCheck(layout, width, height, labelIndex, options, implicitX, implicitY, limit) {
++	if (!implicitX && !implicitY) return renderLayoutToRaster(layout, width, height, labelIndex, options);
++	let left = 0, top = 0, right = width, bottom = height;
++	const measurePaint = (x, y, w, h) => {
++		if (w <= 0 || h <= 0) return;
++		if (!implicitX && (x + w <= 0 || x >= width) || !implicitY && (y + h <= 0 || y >= height)) return;
++		if (implicitX) {
++			left = Math.min(left, Math.floor(x));
++			right = Math.max(right, Math.ceil(x + w));
++		}
++		if (implicitY) {
++			top = Math.min(top, Math.floor(y));
++			bottom = Math.max(bottom, Math.ceil(y + h));
++		}
++	};
++	const page = await renderLayoutToRaster(layout, width, height, labelIndex, { ...options, measurePaint });
++	if (left === 0 && top === 0 && right === width && bottom === height) return page;
++	const probeWidth = right - left;
++	const probeHeight = bottom - top;
++	if (probeWidth > limit || probeHeight > limit || probeWidth * probeHeight > options.maxFieldPixels) {
++		page.diagnostics.push(renderDiagnostic("LABEL_LIMIT_EXCEEDED", "The unclipped raster exceeds the render budget.", labelIndex, "error"));
++		return page;
++	}
++	const shiftedLayout = {
++		...layout,
++		settings: undefined,
++		fields: layout.fields.map(field => ({ ...field, x: field.x - left, y: field.y - top }))
++	};
++	const probe = await renderLayoutToRaster(shiftedLayout, probeWidth, probeHeight, labelIndex, {
++		...options, minimumHeight: undefined, originX: -left, originY: -top
++	});
++	page.diagnostics.push(...probe.diagnostics);
++	for (let y = 0; y < probeHeight; y++) {
++		for (let x = 0; x < probeWidth; x++) {
++			if (x + left >= 0 && x + left < width && y + top >= 0 && y + top < height) continue;
++			if (getDot(probe.raster, x, y)) {
++				page.clippedInk = true;
++				return page;
++			}
++		}
++	}
++	return page;
++}
+@@ -19847,2 +19912,2 @@
+-		const sourceWidth = commandDimension(label, "PW", printDensity);
+-		const sourceHeight = commandDimension(label, "LL", printDensity);
++		const sourceWidth = commandDimension(label, "PW", options.documentDpmm ?? printDensity);
++		const sourceHeight = commandDimension(label, "LL", options.documentDpmm ?? printDensity);
+@@ -19851 +19916 @@
+-		const variableMaximum = options.height === void 0 ? variableMediaMaximum(label, printDensity) : void 0;
++		const variableMaximum = options.height === void 0 ? variableMediaMaximum(label, options.documentDpmm ?? printDensity) : void 0;
+@@ -19880 +19945 @@
+-		const rendered = await renderLayoutToRaster(interpretLabel(label, {
++		const rendered = await renderWithPaperCheck(interpretLabel(label, {
+@@ -19881,0 +19947 @@
++			documentDpmm: options.documentDpmm,
+@@ -19902 +19968,2 @@
+-		});
++		}, options.checkImplicitPaper && options.width === undefined && sourceWidth === undefined,
++		   options.checkImplicitPaper && options.height === undefined && sourceHeight === undefined, limits.maxDimension);
+@@ -19906,0 +19974 @@
++			clippedInk: rendered.clippedInk ?? false,
+@@ -21087 +21155 @@
+-	return { async resolveFont(name) {
++	return { residentGlyph: fallback?.residentGlyph, async resolveFont(name) {
+@@ -21328,0 +21397 @@
++		if (options.firstPageOnly) plan.quantity = 1;
+@@ -21391 +21460,9 @@
+-			if (printImage) labels.push(...normalizedRendered);
++			if (printImage && options.firstPageOnly && normalizedRendered.length) {
++                const priorDiagnostics = jobDiagnostics.filter(diagnostic =>
++                    diagnostic.labelIndex !== undefined ? diagnostic.labelIndex <= currentLabelIndex :
++                    diagnostic.span === undefined || diagnostic.span.start < item.span.end);
++                return { document, labels: normalizedRendered, diagnostics: uniqueDiagnostics([
++                    ...priorDiagnostics, ...normalizedRendered.flatMap(label => label.diagnostics)
++                ]) };
++            }
++            if (printImage) labels.push(...normalizedRendered);
+@@ -21532,0 +21610,9 @@
++/** Keep byte offsets intact until the tokenizer separates binary and text fields. */
++async function renderZplBytes(bytes, options = {}) {
++	const chunks = [];
++	for (let offset = 0; offset < bytes.length; offset += 8192) {
++		chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
++	}
++	const document = parseDocument(chunks.join(""), { profile: options.profile, fileBytes: bytes });
++	return createRenderSession().renderDocument(document, options);
++}
+@@ -21548 +21634 @@
+-export { commandCapabilities, createRenderSession, findCommandAtOffset, findHighlightRegionAtPoint, getCommandCapability, getCommandCapabilityStatus, parseDocument, renderZpl, renderZplPNG };
++export { commandCapabilities, createRenderSession, findCommandAtOffset, findHighlightRegionAtPoint, getCommandCapability, getCommandCapabilityStatus, parseDocument, renderZpl, renderZplBytes, renderZplPNG };
+@@ -21550 +21635,0 @@
+-//# sourceMappingURL=index.web.js.map
+\ No newline at end of file
+--- a/dist/index.web.d.ts
++++ b/dist/index.web.d.ts
+@@ -159,0 +160 @@
++  residentGlyph?(character: string, width: number, height: number): Promise<MonochromeRaster>;
+@@ -167,0 +169,3 @@
++  documentDpmm?: number;
++  firstPageOnly?: boolean;
++  checkImplicitPaper?: boolean;
+@@ -177,0 +182 @@
++  readonly clippedInk?: boolean;
+@@ -213,0 +219 @@
++declare function renderZplBytes(bytes: Uint8Array, options?: RenderJobOptions): Promise<RenderJobResult<HTMLCanvasElement>>;
+@@ -220 +226 @@
+-export { type CommandCapability, type CommandCapabilityStatus, type CommandCategory, type CommandEffect, type CommandPersistenceScope, type DownloadedFontSource, type FieldValueMap, type FontProvider, type HighlightRegion, type HighlightRegionType, type MonochromeRaster, type ParseDocumentOptions, type PrintDensity, type RenderDocumentOptions, type RenderJobOptions, type RenderJobResult, type RenderLimits, type RenderedLabel, type SourceSpan, type TextCaretStop, type ZplCommandNode, type ZplDiagnostic, type ZplDiagnosticPhase, type ZplDiagnosticSeverity, type ZplDocument, type ZplJobItem, type ZplLabelNode, type ZplPrefixKind, type ZplProfile, type ZplRenderSession, type ZplSyntaxState, commandCapabilities, createRenderSession, findCommandAtOffset, findHighlightRegionAtPoint, getCommandCapability, getCommandCapabilityStatus, parseDocument, renderZpl, renderZplPNG };
++export { type CommandCapability, type CommandCapabilityStatus, type CommandCategory, type CommandEffect, type CommandPersistenceScope, type DownloadedFontSource, type FieldValueMap, type FontProvider, type HighlightRegion, type HighlightRegionType, type MonochromeRaster, type ParseDocumentOptions, type PrintDensity, type RenderDocumentOptions, type RenderJobOptions, type RenderJobResult, type RenderLimits, type RenderedLabel, type SourceSpan, type TextCaretStop, type ZplCommandNode, type ZplDiagnostic, type ZplDiagnosticPhase, type ZplDiagnosticSeverity, type ZplDocument, type ZplJobItem, type ZplLabelNode, type ZplPrefixKind, type ZplProfile, type ZplRenderSession, type ZplSyntaxState, commandCapabilities, createRenderSession, findCommandAtOffset, findHighlightRegionAtPoint, getCommandCapability, getCommandCapabilityStatus, parseDocument, renderZpl, renderZplBytes, renderZplPNG };
+--- a/package.json
++++ b/package.json
+@@ -3 +3 @@
+-  "version": "0.3.0",
++  "version": "0.3.0-labeldesk.3",
