@@ -120,6 +120,7 @@ export class Barcode<
    */
   declare fontFamily: string;
 
+  private example?: { value: string; templateWidth: number };
   private barcodeEncoded: string = "";
   private displayText: string = "";
   private sideMargin = 0;
@@ -156,6 +157,10 @@ export class Barcode<
     super._set(key, value);
 
     if (key === "text" || key == "encoding") {
+      if (this.example) {
+        this.set("width", this.example.templateWidth);
+        this.example = undefined;
+      }
       this._createBandCode();
     }
 
@@ -357,8 +362,24 @@ export class Barcode<
     if (margin !== this.sideMargin) this.updateWidth(margin);
   }
 
-  _createBandCode() {
-    const result = encodeBarcode(this.text, this.encoding);
+  // The editor needs the actual first-row footprint for hit testing and
+  // placement. Keep the template text and its serialized geometry independent.
+  setEditorExample(value: string | undefined): boolean {
+    if (this.example?.value === value) return false;
+    const templateWidth = this.example?.templateWidth ?? this.width;
+    this.example = value === undefined ? undefined : { value, templateWidth };
+    this._createBandCode(value);
+    if (this.encoding === "EAN13" || this.barcodeEncoded) {
+      this.updateWidth(this.encoding === "EAN13" ? this._measureLetterWidth() : 0);
+    } else this.set("width", templateWidth);
+    // Equal-width rows change the bars without triggering a group layout.
+    this.set("dirty", true);
+    this.setCoords();
+    return true;
+  }
+
+  _createBandCode(value = this.text) {
+    const result = encodeBarcode(value, this.encoding);
     this.encodingError = result.issue;
     this.displayText = "text" in result ? result.text : "";
     this.barcodeEncoded = "bandcode" in result ? result.bandcode : "";
@@ -939,6 +960,8 @@ export class Barcode<
   override toObject(propertiesToInclude: any[] = []) {
     return {
       ...super.toObject([...BARCODE_PROPS, ...propertiesToInclude]),
+      ...(this.example && this.encoding !== "EAN13"
+        ? { width: fabric.util.toFixed(this.example.templateWidth, fabric.config.NUM_FRACTION_DIGITS) } : {}),
       ...(this.barSnapReversed ? { labelDeskBarSnapReversed: this.barSnapReversed } : {}),
       labelDeskBarcodeGeometry: "transform",
       left: this.left, top: this.top, height: this.height,

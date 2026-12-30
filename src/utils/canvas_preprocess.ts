@@ -3,7 +3,7 @@ import QRCode from "$/fabric-object/qrcode";
 import Barcode from "$/fabric-object/barcode";
 import { calendarPlan, readCalendarFields, newCalendarField, type CalendarEntry } from "./calendar_fields";
 import { calendarToken, serialToken, templateTokens, innerFields, columnKey, orderedFragments, readColumnHistory, type TemplateToken, type ColumnReference, type ColumnOccurrences, type Fragments } from "./column_binding_format";
-import { changedRange, columnHistory, normalizeTextareaHistory, recordColumnHistory, restoreColumnHistory, restoreSourceText, selectHistoryTarget, snapshotColumnHistory, textareaValue, type HistoryCandidate, type HistorySelection, type TextEdit } from "./column_binding_history";
+import { changedRange, columnHistory, newCodeExamples, normalizeTextareaHistory, recordColumnHistory, restoreColumnHistory, restoreSourceText, selectHistoryTarget, snapshotColumnHistory, textareaValue, type HistoryCandidate, type HistorySelection, type TextEdit } from "./column_binding_history";
 import dayjs, { type Dayjs, type ManipulateType } from "dayjs";
 import { defaultSequence, sharedSequence, sequenceValue, type Sequence } from "./sequence";
 import { TextboxExt, TouchTextbox } from "$/fabric-object/textbox-ext";
@@ -108,13 +108,14 @@ export function visitTextObjects(
  * Never turn a literal, pending choice or same-named column into a clock. */
 export function editorVariables(object: TextObject) {
   const dates: { source: string; filter?: string; offset?: PrintDateOffset }[] = [];
-  let row = false, serial = false;
+  let row = false, pending = false, serial = false;
   let end = 0, nonDigitLiteral = false;
   const { text, labelDeskCsvBindings, labelDeskCsvFragments } = object;
   if (typeof text === "string" && text.includes("{")) {
     const { occurrences, fragments } = readColumnHistory(text, labelDeskCsvBindings, labelDeskCsvFragments);
     for (const token of templateTokens(text, occurrences, fragments)) {
       const ref = token.fragment ?? occurrences.get(token.offset);
+      pending ||= ref?.decision === "pending";
       const { date, key, filter, offset } = resolveToken(token, ref, () => false);
       if (date) dates.push({ source: token.source, filter, offset });
       else if (key !== undefined || ref?.decision === "pending") row = true;
@@ -125,7 +126,7 @@ export function editorVariables(object: TextObject) {
     }
   }
   if (typeof text === "string") nonDigitLiteral ||= /\D/.test(text.slice(end));
-  return { dates, row, serial, nonDigitLiteral };
+  return { dates, row, pending, serial, nonDigitLiteral };
 }
 
 // Pre-A07 editors interpreted only the ASCII identifier/filter grammar. Their
@@ -545,6 +546,7 @@ export function replayTextContentEdits(object: TextObject, steps: readonly TextC
  * The offset boundary keeps the new token separate from incomplete literal
  * syntax the user typed before it. */
 function appendReference(object: TextObject, source: string, reference: ColumnReference) {
+  newCodeExamples.delete(object);
   const history = columnHistory(object);
   const offset = object.text.length;
   const appended = object.text + source;
@@ -568,8 +570,15 @@ function appendReference(object: TextObject, source: string, reference: ColumnRe
   if (object instanceof TextboxExt && object.fontAutoSize) object.shrinkText(widthBeforeInsert);
 }
 
+export function canAppendField(object: fabric.FabricObject | null | undefined): object is TextboxExt | Barcode | QRCode {
+  return (object instanceof Barcode || object instanceof QRCode ||
+    (object instanceof TextboxExt && !object.labelDeskSequence)) && !isObjectLocked(object);
+}
+
 /** Append to a known character boundary, including after incomplete template syntax. */
-export function appendColumnField(box: TextboxExt, column: string) {
+export function appendColumnField(box: TextboxExt | Barcode | QRCode, column: string) {
+  const example = newCodeExamples.get(box);
+  if (example && !example.retyped && example.text === box.text) box.set("text", "");
   const source = columnPlaceholder(column);
   appendReference(box, source, { source, column, decision: "field" });
 }

@@ -26,6 +26,7 @@
     getDocumentEpoch: () => number;
     onAcceptCsv: () => void;
     canAppend: boolean;
+    appendLabel?: "append" | "appendBarcode" | "appendQr";
     appendOnOpen?: boolean;
     fieldLabels: typeof textFieldLabels.en;
     labels: DataDialogLabels;
@@ -45,7 +46,7 @@
     getCanvasJson,
     getDocumentEpoch,
     onAcceptCsv,
-    canAppend, appendOnOpen = false, fieldLabels, labels, onAddPlaceholder,
+    canAppend, appendLabel = "append", appendOnOpen = false, fieldLabels, labels, onAddPlaceholder,
     onChanged,
     pendingChoices = [],
     requiresCsv = false,
@@ -54,7 +55,7 @@
 
   let importFailure = $state<DataImportFailure | null>(null);
   let append = $state(false);
-  // Only the text panel opens this dialog in append mode. Once open, the
+  // Only the properties panel opens this dialog in append mode. Once open, the
   // employee's choice survives edits to the CSV and repeated insertions.
   $effect(() => { append = open && canAppend && appendOnOpen; });
   let csvDraftEdited = false;
@@ -386,14 +387,14 @@
             {#each parsed.columns as column, index (`${column}-${index}`)}
               {#if column}
                 <button class:special={column === "$times"} onclick={() => onAddPlaceholder(column, canAppend && append)}
-                  title={canAppend && append ? fieldLabels.append : fieldLabels.newBox}>{column}</button>
+                  title={canAppend && append ? fieldLabels[appendLabel] : fieldLabels.newBox}>{column}</button>
               {/if}
             {/each}
           </div>
           {#if canAppend}
             <label class="enable append">
               <input type="checkbox" name="append-field" bind:checked={append} />
-              {fieldLabels.append}
+              {fieldLabels[appendLabel]}
             </label>
           {/if}
         {/if}

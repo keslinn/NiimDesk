@@ -12914,7 +12914,9 @@ it("reuses date summaries for barcode and QR without changing encoding settings 
   await click('[data-tool="barcode"]');
   const barcode = canvas.getActiveObject() as Barcode;
   const barcodeBefore = { text: barcode.text, encoding: barcode.encoding };
-  expect(document.querySelector("#pp-data-field")).toBeNull();
+  const dataButton = document.querySelector<HTMLButtonElement>(".insert-actions #pp-data-field")!;
+  expect(dataButton.textContent).toBe(textFieldLabels.zh_cn.insertField);
+  expect(dataButton.disabled).toBe(false);
   expect(document.querySelector("#pp-calendar-add")).toBeNull();
   const shared = [...document.querySelectorAll<HTMLButtonElement>(".props button")]
     .find(button => button.textContent!.trim() === textFieldLabels.zh_cn.sharedSerial);
@@ -13596,6 +13598,210 @@ it("keeps literal column punctuation and the bound key through table header repa
   await click(".toolbar .enable input");
   await click(".dlg-foot .done");
   expect(box.labelDeskCsvBindings).toBe(binding);
+});
+
+describe("code data fields", () => {
+  const openSource = async () => {
+    await click("#pp-data-field");
+    await click(".manual");
+    const input = document.querySelector<HTMLTextAreaElement>("#csv-editor")!;
+    input.value = "sku,no\n001,2\n34567,8";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    expect(document.querySelector<HTMLInputElement>('[name="append-field"]')?.checked).toBe(true);
+  };
+
+  it.each(["barcode", "qrcode"])("replaces only the new %s example, appends and restores the bound template", async tool => {
+    await openEmptyLabel(600, 240);
+    await click(`[data-tool="${tool}"]`);
+    const active = () => canvas.getActiveObject() as Barcode | QRCode;
+    const original = active();
+    const { text, left, top } = original;
+    if (original instanceof QRCode) {
+      const mode = document.querySelector<HTMLSelectElement>("#pp-qr-mode")!;
+      mode.value = "Numeric";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+      await settle();
+    }
+    await openSource();
+    expect(document.querySelector(".append")?.textContent).toContain(tool === "barcode"
+      ? textFieldLabels.zh_cn.appendBarcode : textFieldLabels.zh_cn.appendQr);
+    await pressEditorButton("sku");
+    await pressEditorButton("no");
+    await pressEditorButton(activeDataDialog().done);
+    expect(active()).toBe(original);
+    const verify = (code: Barcode | QRCode) => {
+      expect(code.text).toBe("{sku}{no}");
+      expect(printContent(code, code.text, { sku: "34567", no: "8" })).toBe("345678");
+      expect([code.left, code.top]).toEqual([left, top]);
+      if (code instanceof Barcode) {
+        expect(code.width).toBe(new Barcode({ text: "0012", encoding: "CODE128B", scaleFactor: 2 }).width);
+      } else {
+        expect(canvas.editorQrDates.get(code)).toBe("0012");
+        expect(code.mode).toBe("Numeric");
+      }
+    };
+    verify(original);
+    expect(document.querySelector(".csv-field bdi")?.textContent).toContain("001");
+    await click(undo);
+    expect(active().text).toBe("{sku}");
+    await click(undo);
+    expect(active().text).toBe(text);
+    await click(redo);
+    await click(redo);
+    verify(active());
+    await saveAndViewLibrary("Code example", true);
+    await vi.waitFor(() => expect(document.querySelector(".dialog .card")).toBeTruthy());
+    await click(".dialog .x");
+    await pressEditorButton("Library");
+    await click(".thumb");
+    if (document.querySelector(discard)) await click(discard);
+    await settle();
+    verify(canvas.item(0) as Barcode | QRCode);
+    expect(hasUnsavedChanges()).toBe(false);
+  });
+
+  it("allows replacing the new example again after undo, but never on a copied code", async () => {
+    await click('[data-tool="barcode"]');
+    const initial = (canvas.getActiveObject() as Barcode).text;
+    await openSource();
+    await pressEditorButton("sku");
+    await pressEditorButton(activeDataDialog().done);
+    await click(undo);
+    expect((canvas.getActiveObject() as Barcode).text).toBe(initial);
+    await click("#pp-data-field");
+    await pressEditorButton("no");
+    await pressEditorButton(activeDataDialog().done);
+    expect((canvas.getActiveObject() as Barcode).text).toBe("{no}");
+    await click(undo);
+    key("c");
+    await settle();
+    key("v");
+    await settle();
+    expect(canvas.getObjects().filter(item => item instanceof Barcode)).toHaveLength(2);
+    await click("#pp-data-field");
+    await pressEditorButton("sku");
+    await pressEditorButton(activeDataDialog().done);
+    expect((canvas.getActiveObject() as Barcode).text).toBe(initial + "{sku}");
+  });
+
+  it("refreshes a variable barcode without moving it or writing the sample into the document", async () => {
+    await openEmptyLabel(600, 240);
+    await click('[data-tool="barcode"]');
+    await openSource();
+    await pressEditorButton("sku");
+    await pressEditorButton(activeDataDialog().done);
+    const code = canvas.getActiveObject() as Barcode;
+    const original = CanvasUtils.serializeCanvas(canvas);
+    const { width, top, left } = code;
+    await pressEditorButton(activeTopbar().dataCount(2));
+    expect(document.querySelector<HTMLInputElement>('[name="append-field"]')?.checked).toBe(false);
+    await click(".source-view");
+    const editor = document.querySelector<HTMLTextAreaElement>("#csv-editor")!;
+    const update = async (data: string) => {
+      editor.value = data;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+      await settle();
+    };
+    await update("sku,no\n001234567,2");
+    expect(code.width).toBeGreaterThan(width);
+    expect([code.top, code.left]).toEqual([top, left]);
+    expect(CanvasUtils.serializeCanvas(canvas)).toEqual(original);
+    await update("other,no\n001234567,2");
+    expect(code.encodingError).toBe("empty");
+    expect(document.querySelector(".variable-warning")?.textContent).toContain("sku");
+    await update("sku,no\n001,2");
+    expect(code.width).toBe(width);
+    expect(code.encodingError).toBeUndefined();
+    await pressEditorButton(activeDataDialog().done);
+    expect(CanvasUtils.serializeCanvas(canvas)).toEqual(original);
+  });
+
+  it.each(["barcode", "qrcode"])("preserves a retyped %s default when appending a field", async tool => {
+    await click(`[data-tool="${tool}"]`);
+    const field = document.querySelector<HTMLTextAreaElement>("#pp-bt, #pp-qt")!;
+    const initial = field.value;
+    field.focus();
+    field.select();
+    field.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", bubbles: true }));
+    field.setSelectionRange(initial.length, initial.length);
+    field.dispatchEvent(new InputEvent("input", { inputType: "insertText", bubbles: true }));
+    field.blur();
+    await settle();
+    await openSource();
+    await pressEditorButton("sku");
+    await pressEditorButton(activeDataDialog().done);
+    const object = canvas.getActiveObject() as Barcode | QRCode;
+    expect(object.text).toBe(initial + "{sku}");
+    expect(printContent(object, object.text, { sku: "123" })).toBe(initial + "123");
+    await click(undo);
+    await click("#pp-data-field");
+    await pressEditorButton("no");
+    await pressEditorButton(activeDataDialog().done);
+    expect((canvas.getActiveObject() as Barcode | QRCode).text).toBe(initial + "{no}");
+  });
+
+  it("invalidates cached barcode groups even when the new first row has the same width", () => {
+    const code = new Barcode({ text: "{sku}", encoding: "CODE128B", height: 56 });
+    code.labelDeskCsvBindings = "+{sku}";
+    const group = new Group([code, new Barcode({ text: "1234", encoding: "CODE128B", height: 56 })]);
+    const outer = new Group([group]);
+    code.setEditorExample("01");
+    const width = code.width;
+    // A rendered group caches its pixels until a descendant invalidates it.
+    outer.dirty = group.dirty = code.dirty = false;
+    expect(code.setEditorExample("77")).toBe(true);
+    expect(code.width).toBe(width);
+    expect(code.text).toBe("{sku}");
+    expect(group.dirty).toBe(true);
+    expect(outer.dirty).toBe(true);
+  });
+
+  it("refits the group hit area after a first-row change without moving its children", async () => {
+    await openEmptyLabel(600, 240);
+    await click('[data-tool="barcode"]');
+    await openSource();
+    await pressEditorButton("sku");
+    await pressEditorButton(activeDataDialog().done);
+    const code = canvas.getActiveObject() as Barcode;
+    canvas.discardActiveObject();
+    canvas.remove(code);
+    const neighbor = new QRCode({ text: "sku", left: 40, top: 40, width: 60, height: 60 });
+    const inner = new Group([neighbor, code]);
+    const outer = new Group([inner]);
+    canvas.add(outer);
+    canvas.setActiveObject(outer);
+    canvas.fire("object:modified", { target: outer });
+    await settle();
+    const { width } = outer;
+    const position = () => [code.getXY(), neighbor.getXY()];
+    const before = position();
+    await pressEditorButton(activeTopbar().dataCount(2));
+    await click(".source-view");
+    const editor = document.querySelector<HTMLTextAreaElement>("#csv-editor")!;
+    for (const sku of ["12345678901", "001"]) {
+      editor.value = "sku,no\n" + sku + ",2\n34567,8";
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+      await settle();
+      if (sku === "001") expect(outer.width).toBeCloseTo(width);
+      else expect(outer.width).toBeGreaterThan(width);
+      expect(position()).toEqual(before);
+      const right = code.getCoords()[1];
+      expect(outer.containsPoint(new Point(right.x - 2, right.y + 2))).toBe(true);
+    }
+    await pressEditorButton(activeDataDialog().done);
+    await saveAndViewLibrary("Grouped fields", true);
+    await vi.waitFor(() => expect(document.querySelector(".dialog .card")).toBeTruthy());
+    await click(".dialog .x");
+    await pressEditorButton("Library");
+    await click(".thumb");
+    if (document.querySelector(discard)) await click(discard);
+    await settle();
+    const restored = canvas.item(0) as Group;
+    expect(restored.width).toBeCloseTo(width);
+    expect((restored.item(0) as Group).item(1).getXY()).toEqual(before[0]);
+    expect(hasUnsavedChanges()).toBe(false);
+  });
 });
 
 it("appends fields from the dynamic entry, keeps independent examples and resets the next data opener", async () => {

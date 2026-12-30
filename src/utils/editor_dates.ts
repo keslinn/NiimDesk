@@ -1,7 +1,8 @@
 import type { Canvas } from "fabric";
+import Barcode from "$/fabric-object/barcode";
 import QRCode from "$/fabric-object/qrcode";
 import { calendarDescendants, calendarEntries, resolveCalendarEntries, type CalendarEntry } from "./calendar_fields";
-import { capturePrintTime, editorVariables, printContent, visitTextObjects } from "./canvas_preprocess";
+import { capturePrintTime, editorVariables, printContent, textFieldParts, visitTextObjects } from "./canvas_preprocess";
 import { serialToken } from "./column_binding_format";
 import { qrIssue } from "./qrcode";
 import { qrText } from "$/locale/qrcode";
@@ -24,7 +25,7 @@ function digitsFormat(format = "YYYY-MM-DD HH:mm:ss") {
 export function createEditorDates() {
   let previous: string | undefined;
   let formatDate: ReturnType<typeof capturePrintTime>;
-  return (canvas: Canvas | undefined, documentId: number) => {
+  return (canvas: Canvas | undefined, documentId: number, row?: Record<string, string>, duplicateHeaders?: ReadonlySet<string>) => {
     const entries = calendarEntries(canvas?.getObjects() ?? []);
     const automatic = calendarDescendants(entries, entries.flatMap(({ config }) => config?.mode === "current" ? [config.id] : []));
     const rules: string[] = [];
@@ -33,12 +34,12 @@ export function createEditorDates() {
       const { id, mode, baseId, offset, unit, format, prefix } = config;
       rules.push(JSON.stringify([id, mode, baseId, offset, unit, format, prefix]));
     }
-    const variables = new Map<QRCode, ReturnType<typeof editorVariables>>();
+    const variables = new Map<QRCode | Barcode, ReturnType<typeof editorVariables>>();
     if (canvas) visitTextObjects(canvas, object => {
-      if (!(object instanceof QRCode) && (typeof object.text !== "string" || !object.text.includes("dt"))) return;
+      if (!(object instanceof QRCode || object instanceof Barcode) && (typeof object.text !== "string" || !object.text.includes("dt"))) return;
       const fields = editorVariables(object);
       for (const date of fields.dates) rules.push(date.source);
-      if (object instanceof QRCode) variables.set(object, fields);
+      if (object instanceof QRCode || object instanceof Barcode) variables.set(object, fields);
     });
     const key = JSON.stringify([documentId, rules.sort()]);
     if (previous !== key) {
@@ -55,23 +56,41 @@ export function createEditorDates() {
         else if (!hints.has(entry.owner)) hints.set(entry.owner, digitsFormat(entry.config.format));
       }
     }
+    const barcodes = new Map<Barcode, string | undefined>();
     const qrDates = new Map<QRCode, string>();
     const codes = new Map<QRCode, EditorCode>();
     for (const [code, fields] of variables) {
-      const { text, mode, ecl, qrVersion } = code;
+      const { text } = code;
       const failure = failures.get(code);
       const values = calendar.values.get(code);
+      // Only confirmed bindings have examples. Never encode a partial row,
+      // an ambiguous column or an unresolved legacy choice as a real value.
+      let example: string | undefined;
+      let unavailable = false;
+      if (fields.row && code.labelDeskCsvBindings) {
+        const columns = textFieldParts(code, { row, formatDate, duplicateHeaders })
+          .filter(part => part.column !== undefined);
+        if (columns.length) {
+          unavailable = !!failure || !row || fields.pending || columns.some(part => part.example === undefined);
+          if (!unavailable) example = printContent(code, text, row, formatDate, 0, undefined, values);
+        }
+      }
+      if (code instanceof Barcode) {
+        barcodes.set(code, unavailable ? "" : example);
+        continue;
+      }
+      const { mode, ecl, qrVersion } = code;
       const date = !!(values || failure || fields.dates.length);
       const mixed = fields.row || (fields.serial && text !== serialToken);
-      // No first-row guess. Keep the existing property check for mixed data,
-      // and leave pure serial rendering to the editor's first-number path.
       let content = text;
-      if (failure) content = "";
+      if (example !== undefined) content = example;
+      else if (failure) content = "";
       else if (values || (date && !mixed) || (fields.serial && code.labelDeskInlineSequence)) {
         content = printContent(code, text, undefined, formatDate, 0, undefined, values);
       }
-      if (date && !mixed) qrDates.set(code, content);
-      // Mixed symbols keep their display policy, but a known bad segment is
+      if (unavailable) qrDates.set(code, "");
+      else if (example !== undefined || (date && !mixed)) qrDates.set(code, content);
+      // Even without a usable row, a known bad segment is
       // invalid for every row. Unknown CSV values alone cannot prove an error.
       let hint = hints.get(code);
       if (mode === "Numeric") {
@@ -84,7 +103,7 @@ export function createEditorDates() {
       const { side, footprint } = code.geometry;
       codes.set(code, { text, mode, ecl, qrVersion, content, row: fields.row, hint, failure, side, footprint });
     }
-    return { formatDate, calendar, qrDates, codes };
+    return { formatDate, calendar, qrDates, codes, barcodes };
   };
 }
 

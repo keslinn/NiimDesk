@@ -7,9 +7,9 @@
   import TransportMenu from "$/components/TransportMenu.svelte";
   import QuickPrintMenu from "$/components/QuickPrintMenu.svelte";
   import ControlIcon from "$/components/ControlIcon.svelte";
-  import { appendCalendarField, appendColumnField, initializeTemplateColumns, savedColumnDecisions, resolveColumnChoice, type PendingColumn, type ColumnChoice, rememberCanvasColumnBindings, rememberTextColumnBindings } from "$/utils/canvas_preprocess";
+  import { appendCalendarField, appendColumnField, canAppendField, initializeTemplateColumns, savedColumnDecisions, resolveColumnChoice, type PendingColumn, type ColumnChoice, rememberCanvasColumnBindings, rememberTextColumnBindings } from "$/utils/canvas_preprocess";
   import { dateTimeInitialFormats } from "$/utils/date_time_options";
-  import { InlineColumnHistory, textareaValue } from "$/utils/column_binding_history";
+  import { InlineColumnHistory, newCodeExamples, textareaValue } from "$/utils/column_binding_history";
   import { onMount, tick } from "svelte";
   import dayjs from "dayjs";
   import { on } from "svelte/events";
@@ -2817,6 +2817,7 @@
     }
 
     if (!obj) return;
+    if (obj instanceof Barcode || obj instanceof QRCode) newCodeExamples.set(obj, { text: obj.text });
     addToCanvas(obj);
     if (canvas.getActiveObject() !== obj) return;
     if (kind === "text" && obj instanceof TextboxExt) {
@@ -2864,13 +2865,13 @@
   const addPlaceholder = (column: string, append: boolean) => {
     if (!canvas || replacementBusy || undoRedo.paused) return;
     const selected = canvas.getActiveObject();
-    if (append && (!(selected instanceof TextboxExt) || selected.labelDeskSequence || isObjectLocked(selected))) return;
     if (selected instanceof TextboxExt && selected.isEditing) selected.exitEditing();
-    const box = append && selected instanceof TextboxExt
-      ? selected
-      : new TextboxExt("", { ...OBJECT_DEFAULTS_TEXT, fontSize: 24, textAlign: "left" });
-    appendColumnField(box, column);
-    if (!append) {
+    if (append) {
+      if (selected !== selection || !canAppendField(selected)) return;
+      appendColumnField(selected, column);
+    } else {
+      const box = new TextboxExt("", { ...OBJECT_DEFAULTS_TEXT, fontSize: 24, textAlign: "left" });
+      appendColumnField(box, column);
       canvas.add(box);
       canvas.centerObject(box);
       canvas.setActiveObject(box);
@@ -7697,7 +7698,8 @@
     requiresCsv={columnDecisions.requiresCsv}
     onChooseColumn={chooseLegacyColumn}
     onAcceptCsv={acceptBatchCsv}
-    canAppend={selection instanceof TextboxExt && !selection.labelDeskSequence && !isObjectLocked(selection)}
+    canAppend={canAppendField(selection)}
+    appendLabel={selection instanceof Barcode ? "appendBarcode" : selection instanceof QRCode ? "appendQr" : "append"}
     fieldLabels={localizedLabels(textFieldLabels, statusLocale)}
     labels={localizedLabels(dataDialogText, statusLocale)}
     onAddPlaceholder={addPlaceholder}

@@ -615,14 +615,25 @@ export class InlineColumnHistory {
   }
 }
 
+// A new code's example is replaceable again after Undo, never after
+// copying, importing or reopening the label, even with identical text.
+// A same-value edit does not create a document history step. Share its
+// provenance with the corresponding in-memory snapshot so Undo cannot
+// turn a user's literal back into disposable sample text.
+export const newCodeExamples = new WeakMap<object, { text: string; retyped?: boolean }>();
+
 // Associate only in-memory history JSON with live objects. Imported JSON and
 // copies have their own identity and carry only explicitly serialized bindings.
 export function transferColumnHistory(canvas: StaticCanvas, json: FabricJson, direction: "capture" | "restore") {
   function visit(object: BaseFabricObject, node: object, depth: number) {
     if (direction === "capture") {
+      const example = newCodeExamples.get(object);
+      if (example !== undefined) newCodeExamples.set(node, example);
       const current = references.get(object);
       if (current) references.set(node, current);
     } else {
+      const example = newCodeExamples.get(node);
+      if (example !== undefined) newCodeExamples.set(object, example);
       const saved = references.get(node);
       if (saved && object instanceof FabricObject) {
         recordColumnHistory(object, saved, depth);

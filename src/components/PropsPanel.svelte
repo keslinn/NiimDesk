@@ -15,14 +15,14 @@
   import * as fabric from "fabric";
   import { TextboxExt, TouchTextbox } from "$/fabric-object/textbox-ext";
   import { CustomCanvas } from "$/fabric-object/custom_canvas";
-  import { barcodeEncodings, barcodeHeightIssue } from "$/utils/barcode";
+  import { barcodeEncodings, barcodeHeightIssue, encodeBarcode } from "$/utils/barcode";
   import { barcodeMessage, type barcodeText } from "$/locale/barcode";
   import Barcode from "$/fabric-object/barcode";
   import { textFieldLabels } from "$/locale/text_fields";
   import { appendCalendarField, removeCalendarField, rememberTextColumnBindings, extractVariableKeys, textFieldParts, setFieldExpansion, useTextDate, appendSequenceVariable, replayTextContentEdits, type TextContentStep } from "$/utils/canvas_preprocess";
   import { mountHeaderMenu } from "$/utils/header_menu";
   import { dateTimeInitialFormats, numericDateFormats, dateTimeMenuKeys, type DateTimeMenuKind } from "$/utils/date_time_options";
-  import { resetInlineUnderline, textareaValue } from "$/utils/column_binding_history";
+  import { resetInlineUnderline, newCodeExamples, textareaValue } from "$/utils/column_binding_history";
   import { hasPdfPageLayer } from "$/utils/pdf_output";
   import { isObjectLocked } from "$/utils/layer_utils";
   import { objectTypeKey } from "$/utils/object_type";
@@ -918,15 +918,15 @@
   const sample = $derived.by(() => {
     void rev;
     void selection;
-    return editorDates(canvas, documentId);
+    return editorDates(canvas, documentId, exampleRow?.values, duplicateHeaders);
   });
   const calendar = $derived(sample.calendar);
   const parts = $derived.by(() => {
     void rev;
-    if (selection instanceof TextboxExt) {
+    if (selection instanceof TextboxExt || selection instanceof Barcode || selection instanceof QRCode) {
       return textFieldParts(selection, { row: exampleRow?.values, formatDate: sample.formatDate, duplicateHeaders });
     }
-    return selection instanceof Barcode || selection instanceof QRCode ? textFieldParts(selection) : [];
+    return [];
   });
   const selectDate = (offset: number) => {
     if (!(selection instanceof TextboxExt || selection instanceof Barcode || selection instanceof QRCode)) return;
@@ -1300,7 +1300,9 @@
 
   // Fabric mutates the selection in place. Refresh its displayed values while
   // keeping multi-select controls mounted when a field commits on focus loss.
+  let exampleLayout = $state.raw<object>();
   const selectionGeometry = $derived.by(() => {
+    void exampleLayout;
     void rev;
     void selectionRevision;
     if (!selection) return;
@@ -1458,6 +1460,11 @@
     // can produce that same value with another date decision; neither fires
     // change. Commit the replay's real state change, but never add an identical
     // document history entry for a field that ended where it started.
+    const example = newCodeExamples.get(session.object);
+    if (example && replay) {
+      if (input.value === example.text) example.retyped = true;
+      newCodeExamples.delete(session.object);
+    }
     const guard = guardCalendarEdit(session.object);
     const replayed = replay && replayTextContentEdits(session.object, session.steps);
     // A native Undo can restore the object's stored source text (for example
@@ -1500,7 +1507,9 @@
     if (!(selection instanceof Barcode)) return null;
     const { text, encoding, printText, textPosition, fontSize, fontFamily, height, encodingError } = selection;
     const variable = selectedDates.length > 0 || !!objectSequence(selection) || typeof text === "string" && extractVariableKeys(text, undefined, selection.labelDeskCsvBindings, true, selection.labelDeskCsvFragments).length > 0;
-    const issue = (variable && encodingError !== "format" ? undefined : encodingError) ??
+    const example = sample.barcodes.get(selection);
+    const issue = (example !== undefined ? encodeBarcode(example, encoding).issue :
+      variable && encodingError !== "format" ? undefined : encodingError) ??
       barcodeHeightIssue(height, fontSize, printText);
     return { object: selection, text, encoding, printText, textPosition, fontSize, fontFamily, issue };
   });
@@ -1521,10 +1530,33 @@
   let previousCodes = new Map<QRCode, EditorCode>();
   $effect.pre(() => {
     if (!canvas) return;
-    const { qrDates, codes } = sample;
+    const { qrDates, codes, barcodes } = sample;
+    let changed = false;
+    const groups = new Set<fabric.Group>();
+    for (const [barcode, value] of barcodes) {
+      const width = barcode.width;
+      if (!barcode.setEditorExample(value)) continue;
+      changed = true;
+      if (barcode.group && width !== barcode.width) groups.add(barcode.group);
+    }
+    // Refit after every child has its new width. Fabric propagates the
+    // layout to ancestors while keeping the children in document space.
+    for (const group of groups) group.triggerLayout();
+    // Layout moves each member in its parent plane. Non-interactive
+    // groups leave those local corner caches untouched.
+    const refreshed = new Set<fabric.Group>();
+    for (let group of groups) {
+      while (!refreshed.has(group)) {
+        refreshed.add(group);
+        group.forEachObject(child => child.setCoords());
+        if (!group.group) break;
+        group = group.group;
+      }
+    }
+    if (changed) exampleLayout = {};
     const prior = canvas.editorQrDates;
     canvas.editorQrDates = qrDates;
-    if (prior.size !== qrDates.size || [...qrDates].some(([code, text]) => prior.get(code) !== text)) {
+    if (changed || prior.size !== qrDates.size || [...qrDates].some(([code, text]) => prior.get(code) !== text)) {
       canvas.requestRenderAll();
     }
     // Compare committed values on the same live object. Restoring a document
@@ -2402,14 +2434,36 @@
     onclick={insertSerial}>{fieldLabels.sharedSerial}</button>
 {/snippet}
 
+{#snippet insertActions()}
+  <div class="insert-actions">
+    {@render insertSequenceButton()}
+    {@render dateTimeMenu()}
+    <button class="fit-btn" type="button" id="pp-data-field" disabled={!selection || isObjectLocked(selection)}
+      onclick={e => onInsertField(e.currentTarget)}>{fieldLabels.insertField}</button>
+  </div>
+{/snippet}
+
+{#snippet codeFields()}
+  {@render insertActions()}
+  {@render contentParts()}
+  {#if missingFields.length || ambiguousFields.length}
+    <div class="variable-warning missing" role="status">
+      {#each ambiguousFields as name}<div>{batchIssueText({ code: "duplicate-header", name }, interfaceLocale)}</div>{/each}
+      {#each missingFields as name}<div>{labels.text.missingColumn(name)}</div>{/each}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet contentParts()}
-  {#if !(selection instanceof TextboxExt)}{@render insertSequenceButton()}{/if}
   {#if parts.some(part => part.column !== undefined || part.sequence || part.date || part.dateOption !== undefined)}
     <div class="csv-parts" role="group" aria-label={fieldLabels.parts}>
       {#each parts as part, index}
         {#if part.column !== undefined}
           <span class="csv-field">
             <mark>{fieldLabels.field} · {part.column}</mark>
+            {#if !(selection instanceof TextboxExt) && exampleRow && part.example !== undefined}
+              <bdi>{fieldLabels.firstRow(exampleRow.sourceRow)} · {part.example || fieldLabels.empty}</bdi>
+            {/if}
             {#if part.fieldOffset !== undefined}
               <button type="button" id={"pp-part-" + index} class="csv-expand" class:on={part.expanded}
                 disabled={!selection || isObjectLocked(selection)}
@@ -2682,12 +2736,7 @@
 {#snippet dynamicContent()}
   <details class="variables" data-section="variables">
     <summary><ControlIcon name="plus" size={15} />{labels.text.variables}<ControlIcon name="down" size={14} /></summary>
-    <div class="insert-actions">
-      {@render insertSequenceButton()}
-      {@render dateTimeMenu()}
-      <button class="fit-btn" type="button" id="pp-data-field" disabled={!selection || isObjectLocked(selection)}
-        onclick={e => onInsertField(e.currentTarget)}>{fieldLabels.insertField}</button>
-    </div>
+    {@render insertActions()}
     {@render contentParts()}
     {#if sequence || selectedDates.length || parts.some(part => part.column !== undefined || part.date)}
       <button type="button" class="fit-btn collapse-variables" onclick={e => collapseVariables(e.currentTarget)}>
@@ -2737,8 +2786,7 @@
         onchange={(e) => commitContentText(e.currentTarget)}
         onblur={(e) => commitContentText(e.currentTarget)}></textarea>
     </div>
-    {@render contentParts()}
-    {@render dateTimeMenu()}
+    {@render codeFields()}
     {@render dateSummaries()}
     {@render calendarDetails()}
     <div class="grid2">
@@ -2793,8 +2841,7 @@
             onchange={(e) => commitContentText(e.currentTarget)}
             onblur={(e) => commitContentText(e.currentTarget)}></textarea>
         </div>
-        {@render contentParts()}
-        {@render dateTimeMenu()}
+        {@render codeFields()}
         {@render dateSummaries()}
         {@render calendarDetails()}
         <div class="grid2 qr-options">
