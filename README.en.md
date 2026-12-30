@@ -18,38 +18,38 @@
   <img src="images/typescript.svg" alt="TypeScript 5.9">
 </p>
 
-<p align="center"><a href="#-features">Features</a> · <a href="#-printer-compatibility">Compatibility</a> · <a href="#-quick-start">Quick start</a> · <a href="#-user-guide">User guide</a> · <a href="#-roadmap">Roadmap</a> · <a href="#-acknowledgments">Acknowledgments</a></p>
+<p align="center"><a href="#features">Features</a> · <a href="#printer-compatibility">Compatibility</a> · <a href="#quick-start">Quick start</a> · <a href="#user-guide">User guide</a> · <a href="#roadmap">Roadmap</a> · <a href="#acknowledgments">Acknowledgments</a></p>
 
 ![Designing a 50 × 30 mm label for Osmanthus Oolong in NiimDesk](images/niimdesk-en.png)
 
-## ✨ Features
+## Features
 
 | Feature | What you can do |
 | --- | --- |
-| 🎨 **Visual editor** | Drag, resize, rotate, and align elements on a canvas sized to your label stock. |
-| 🖨 **Direct printing** | Connect to a NIIMBOT printer over USB serial or Bluetooth and preview the black-and-white output. |
-| 📊 **Batch printing** | Import an Excel or CSV file, generate labels from each row, and set copies per row. |
-| 🔢 **Dynamic content** | Use spreadsheet fields, serial numbers, dates, and times in text, barcodes, and QR codes. |
-| 🖼 **Images and PDFs** | Import images or PDFs and fine-tune how they print in black and white. |
-| 📁 **Local library** | Save layouts and import or export label files for reuse and backup. |
-| 🔒 **Local processing** | Work with labels and spreadsheets in your browser without an account. |
-| 🌐 **Self-hosting** | Run NiimDesk on your computer or local network. Edit, preview, and print without internet access. |
-| 🌍 **Languages** | Switch between Simplified Chinese and English. |
+| **Visual editor** | Drag, resize, rotate, and align elements on a canvas sized to your label stock. |
+| **Direct printing** | Connect to a NIIMBOT printer over USB serial or Bluetooth and preview the black-and-white output. |
+| **Batch printing** | Import an Excel or CSV file, generate labels from each row, and set copies per row. |
+| **Dynamic content** | Use spreadsheet fields, serial numbers, dates, and times in text, barcodes, and QR codes. |
+| **Images and PDFs** | Import images or PDFs and fine-tune how they print in black and white. |
+| **Local library** | Save layouts and import or export label files for reuse and backup. |
+| **Local processing** | Work with labels and spreadsheets in your browser without an account. |
+| **Self-hosting** | Run NiimDesk on your computer or local network. Edit, preview, and print without internet access. |
+| **Languages** | Switch between Simplified Chinese and English. |
 
-## 🖨 Printer compatibility
+## Printer compatibility
 
 NiimDesk has successfully connected to each printer below and printed labels on it.
 
 | Printer model | Resolution | Print test |
 | --- | --- | --- |
-| NIIMBOT M2_H | 300 DPI | ✅ Passed |
-| NIIMBOT B3S | 203 DPI | ✅ Passed |
-| NIIMBOT B3S_P | 203 DPI | ✅ Passed |
-| NIIMBOT B203 | 203 DPI | ✅ Passed |
+| NIIMBOT M2_H | 300 DPI | Passed |
+| NIIMBOT B3S | 203 DPI | Passed |
+| NIIMBOT B3S_P | 203 DPI | Passed |
+| NIIMBOT B203 | 203 DPI | Passed |
 
 Results may vary by hardware revision, firmware, and connection method. If you try another model, please share the model, connection method, operating system, and print results in GitHub Issues.
 
-## 🌐 Browser compatibility
+## Browser compatibility
 
 We recommend desktop **Chrome** or **Edge**. You can design and preview labels before connecting a printer.
 
@@ -60,7 +60,7 @@ We recommend desktop **Chrome** or **Edge**. You can design and preview labels b
 
 When prompted, select the printer in the browser’s device picker and grant access. If one connection method is unavailable, try the other.
 
-## 🚀 Quick start
+## Quick start
 
 ### Run from source
 
@@ -83,7 +83,7 @@ npm run build
 
 Serve the contents of `dist/` from a static web server. For printer access over a local network, use an **HTTPS** address trusted by the browser. For local development, you can use `localhost`.
 
-## 📖 User guide
+## User guide
 
 ### Design a label
 
@@ -117,25 +117,25 @@ You can preview labels without a printer connected. When you're ready, choose a 
 
 [Copies, keyboard shortcuts and backups](docs/usage.md#english)
 
-## 🔒 Privacy and data
+## Privacy and data
 
 - **Local processing** — NiimDesk processes labels, images, and spreadsheets in your browser and communicates directly with your printer. Your files stay local.
 - **Saving your work** — Click **Save** before closing or refreshing the page. Edits are not autosaved. Your library is tied to the browser and site address you use.
 - **Sharing files** — Before sharing an export, check whether it includes batch data or custom fonts.
 - **Privacy** — NiimDesk has no ads or activity tracking. A self-hosted web server may keep access logs depending on its configuration.
 
-## 🗺 Roadmap
+## Roadmap
 
 NiimDesk is in development preview. Our first priority is to test print quality and reliability on physical printers. We’ll then focus on local storage, template sharing, and deployment.
 
-### 🚧 Current priorities
+### Current priorities
 
 - [ ] Test connectivity and print quality across NIIMBOT printer models
 - [ ] Expand compatibility testing on Windows
 - [ ] Improve print reliability, error messages, and recovery
 - [ ] Refine the editor based on feedback from everyday use
 
-### 📋 Planned features
+### Planned features
 
 - [ ] **Local folders** — Choose where to save labels for easier backups and transfers.
 - [ ] **Label backgrounds** — Preview colored stock and use preprinted artwork as a guide for alignment.
@@ -145,18 +145,18 @@ NiimDesk is in development preview. Our first priority is to test print quality 
 
 > Plans may change based on feedback and testing. Each release will document the features it includes.
 
-## 📬 Feedback and contact
+## Feedback and contact
 
 For sensitive reports, follow the [security policy](SECURITY.md).
 
-- 🐛 **Bug reports** · [Report an issue](https://github.com/keslinn/NiimDesk/issues)
-- 💡 **Feature requests** · [Share an idea](https://github.com/keslinn/NiimDesk/issues)
-- 📧 **Email** · [keslinnn@icloud.com](mailto:keslinnn@icloud.com)
-- 👤 **Maintainer** · [Keslinn](https://github.com/keslinn)
+- **Bug reports** · [Report an issue](https://github.com/keslinn/NiimDesk/issues)
+- **Feature requests** · [Share an idea](https://github.com/keslinn/NiimDesk/issues)
+- **Email** · [keslinnn@icloud.com](mailto:keslinnn@icloud.com)
+- **Maintainer** · [Keslinn](https://github.com/keslinn)
 
 When reporting a printing issue, please include your printer model, operating system and browser versions, connection method (USB or Bluetooth), steps to reproduce the issue, and the actual print result.
 
-## 🙏 Acknowledgments
+## Acknowledgments
 
 NiimDesk is an independent project based on LabelDesk. We thank the contributors to these open-source projects.
 
@@ -169,7 +169,7 @@ NiimDesk is an independent project based on LabelDesk. We thank the contributors
 | [Svelte](https://github.com/sveltejs/svelte) | User interface |
 | [Vite](https://github.com/vitejs/vite) | Development server and production builds |
 
-## 📄 License
+## License
 
 NiimDesk is available under the **MIT License**. You can use it free of charge for personal projects or internal business deployments. You can also modify it, integrate it into other products, or redistribute it. You may sell modified versions without publishing your source code.
 
