@@ -141,7 +141,7 @@ describe("auto-width and auto-fit toggles share the centred inline switch row", 
   const style = source.slice(source.indexOf("<style>"), source.lastIndexOf("</style>"));
   const inlineToggle = ruleBody(style, ".auto-width-field button.auto-width-toggle");
 
-  it("keeps auto-width centred while the shared .v.toggle and vertical fit label stay left-aligned", () => {
+  it("centres both automatic dimension toggles without changing the shared .v.toggle", () => {
     const row = ruleBody(style, ".auto-width-field");
     expect(row).toContain("display: flex;");
     expect(row).toContain("align-items: center;");
@@ -152,16 +152,17 @@ describe("auto-width and auto-fit toggles share the centred inline switch row", 
     expect(ruleBody(style, ".v.toggle")).toContain("text-align: left;");
     expect(inlineToggle).not.toContain("text-align: left;");
     expect(ruleBody(style, ".v.toggle")).not.toContain("text-align: center;");
-    expect(source).toMatch(/<div class="field auto-width-field">\s*<label for="pp-auto-width">/);
-    expect(source).toMatch(/<button id="pp-auto-width" class="v toggle auto-width-toggle"/);
-    expect(source).toMatch(/<button id="pp-fw2" class="v toggle"/);
+    expect(source).toContain('textProps.vertical ? "pp-auto-height" : "pp-auto-width"');
+    expect(source).toMatch(/<div class="field auto-width-field">\s*<label for=\{autoId\}>/);
+    expect(source).toMatch(/<button id=\{autoId\} class="v toggle auto-width-toggle"/);
+    expect(source).not.toContain("pp-fw2");
   });
 
   it("puts auto-fit in the same row for fixed-width and vertical text without changing its wiring", () => {
     expect(source).toMatch(
       /<div class="field auto-width-field">\s*<label for="pp-af">\{labels\.text\.autoFit\}<\/label>\s*<button id="pp-af" class="v toggle auto-width-toggle"/,
     );
-    expect(source).not.toMatch(/<button id="pp-fw2" class="[^"]*auto-width-toggle/);
+    expect(source).toContain("selection instanceof TextboxExt && !textProps.automatic");
     expect(source).toMatch(
       /<button id="pp-af" class="v toggle auto-width-toggle"[\s\S]*?aria-pressed=\{textProps\.fontAutoSize\}[\s\S]*?onclick=\{\(\) => setObjProp\("fontAutoSize", !textProps\.fontAutoSize\)\}/,
     );

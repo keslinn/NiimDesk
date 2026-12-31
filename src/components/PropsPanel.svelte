@@ -247,6 +247,10 @@
     return () => observer.disconnect();
   });
 
+  // History replaces the Fabric instance. Keep the native text folds mounted
+  // for the same layer only, so restoring it never fires a new color toggle.
+  const textLayer = $derived(selection instanceof fabric.Textbox ? CanvasUtils.historyLayerKey(selection) : null);
+
   // Mobile bottom-sheet state: the panel auto-opens when an object is selected
   // and collapses to just the header on deselect. Desktop CSS ignores the
   // collapsed class, so the state is harmless there.
@@ -257,19 +261,33 @@
   // manual toggle changes no selection, so it is not reopened on release.
   let appliedSelection: fabric.FabricObject | null | undefined;
   let pendingExpanded: boolean | null = null;
+  // A summary or button can still own focus after the user scrolls away.
+  // Only follow a control that was in view before history changed the layout.
+  let visibleTextFocus: HTMLElement | null = null;
+  $effect.pre(() => {
+    visibleTextFocus = null;
+    if (selection === appliedSelection || !panel || !textLayer) return;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !isRenderedInPanel(active) || active.closest(".p-head")) return;
+    const rect = active.getBoundingClientRect();
+    const bounds = panel.getBoundingClientRect();
+    if (rect.top >= bounds.top + panelHeaderInset() && rect.bottom <= bounds.bottom) visibleTextFocus = active;
+  });
   $effect(() => {
     if (selection === appliedSelection) return;
     const previous = appliedSelection;
     appliedSelection = selection;
     if (panel) {
-      // History rebuilds the Fabric object, but a live select may still own
-      // keyboard focus. Keep its scroll position and fit it below the sticky
-      // header. Date details close on owner changes and return to the summary.
-      const choice = document.activeElement?.closest<HTMLElement>("select[data-document-history], .font-trigger");
-      if (choice && isRenderedInPanel(choice) && !choice.closest("fieldset.calendar") &&
-          previous && selection && CanvasUtils.historyLayerKey(previous) === CanvasUtils.historyLayerKey(selection)) {
-        scrollIntoPanelView(choice);
-      } else {
+      const sameLayer = previous && selection &&
+        CanvasUtils.historyLayerKey(previous) === CanvasUtils.historyLayerKey(selection);
+      // Closed choices keep their existing keyboard visibility guarantee.
+      const active = document.activeElement;
+      const target = active === visibleTextFocus
+        ? visibleTextFocus : active?.closest<HTMLElement>("select[data-document-history], .font-trigger");
+      visibleTextFocus = null;
+      if (sameLayer && target && isRenderedInPanel(target) && !target.closest("fieldset.calendar")) {
+        scrollIntoPanelView(target, textLayer ? target : undefined);
+      } else if (!sameLayer || !textLayer) {
         panel.scrollTop = 0;
       }
     }
@@ -1017,7 +1035,20 @@
     return summary && isRenderedInPanel(summary) ? summary : trigger;
   }
 
-  function scrollIntoPanelView(target: HTMLElement) {
+  function revealTextColors(section: HTMLDetailsElement) {
+    if (!section.open) return;
+    const title = section.querySelector("summary");
+    const paints = section.querySelector<HTMLElement>(".paints");
+    if (title && paints) scrollIntoPanelView(title, paints);
+  }
+
+  function panelHeaderInset() {
+    const head = panel.querySelector<HTMLElement>(":scope > .p-head");
+    return head && getComputedStyle(head).position === "sticky"
+      ? Math.max(0, head.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) : 0;
+  }
+
+  function scrollIntoPanelView(target: HTMLElement, through?: HTMLElement) {
     if (!panel || !panel.contains(target)) return;
     const scrollToFit = (container: HTMLElement, topInset: number, bottomInset: number) => {
       const box = container.getBoundingClientRect();
@@ -1026,12 +1057,13 @@
       const top = box.top + topInset;
       const bottom = box.bottom - bottomInset;
       if (bottom <= top) return;
-      if (rect.height >= bottom - top) {
+      const end = through?.getBoundingClientRect().bottom ?? rect.bottom;
+      if (end - rect.top >= bottom - top) {
         if (rect.top !== top) container.scrollTop += rect.top - top;
       } else if (rect.top < top) {
-        container.scrollTop -= top - rect.top;
-      } else if (rect.bottom > bottom) {
-        container.scrollTop += rect.bottom - bottom;
+        container.scrollTop -= through ? Math.ceil(top - rect.top) : top - rect.top;
+      } else if (end > bottom) {
+        container.scrollTop += through ? Math.ceil(end - bottom) : end - bottom;
       }
     };
     // Keep nested scroll areas, such as the summary list, in view too.
@@ -1044,16 +1076,16 @@
       const value = Number.parseFloat(style.getPropertyValue(property));
       return Number.isFinite(value) ? value : 0;
     };
+    const sticky = panelHeaderInset();
+    if (through) {
+      // Keep the requested span clear of the sticky header. Do not scroll
+      // for padding or decorative space outside that span.
+      scrollToFit(panel, sticky, 0);
+      return;
+    }
     const cssTop = cssPx("scroll-padding-top") || cssPx("scroll-padding-block-start");
     const cssBottom = cssPx("scroll-padding-bottom") || cssPx("scroll-padding-block-end");
-    let topInset = cssTop;
-    const head = panel.querySelector<HTMLElement>(":scope > .p-head");
-    if (head && getComputedStyle(head).position === "sticky") {
-      const panelBox = panel.getBoundingClientRect();
-      const headBox = head.getBoundingClientRect();
-      topInset = Math.max(topInset, Math.max(0, headBox.bottom - panelBox.top) + 8);
-    }
-    scrollToFit(panel, topInset || 8, cssBottom || 8);
+    scrollToFit(panel, Math.max(cssTop, sticky + 8), cssBottom || 8);
   }
 
   function focusInPanel(target: HTMLElement | null) {
@@ -1400,10 +1432,11 @@
     onChanged();
   };
 
-  const toggleAutoWidth = () => {
-    if (!(selection instanceof TouchTextbox) || selection.verticalText) return;
-    if (selection instanceof TextboxExt && selection.labelDeskSequence) return;
-    if (!selection.setAutoWidth(selection.labelDeskAutoWidth !== true)) return;
+  const toggleAutoSize = () => {
+    if (!(selection instanceof TouchTextbox) || (selection instanceof TextboxExt && selection.labelDeskSequence)) return;
+    const changed = selection.verticalText ? selection.setAutoHeight(!selection.autoHeight)
+      : selection.setAutoWidth(selection.labelDeskAutoWidth !== true);
+    if (!changed) return;
     selection.setCoords();
     onChanged();
   };
@@ -1665,25 +1698,19 @@
     return true;
   }
 
-  function layoutVertical(box: TouchTextbox | TextboxExt, action: "enable" | "fit" | "fill") {
-    // Resolve the fold before reflow moves a non-centred anchor. Use the
-    // canvas's clamped lookup so even a centre in the tail picks one fold.
+  function layoutVertical(box: TextboxExt, action: "sequence" | "fill") {
+    // Resolve the fold before reflow moves a non-centred anchor.
     const region = box.canvas instanceof CustomCanvas
       ? box.canvas.getInsertionBounds(box)
       : { startX: 0, startY: 0, ...labelProps.size };
     const area = insetBounds({ left: region.startX, top: region.startY, width: region.width, height: region.height });
-    if (action === "fill" && box instanceof TextboxExt) {
+    if (action === "fill") {
       box.set("textAlign", "center");
       box.fitFontToBounds(area.width, area.height);
-    } else if (action === "enable") {
-      const height = Math.max(1, area.height / box.scaleY - box.strokeWidth);
-      box.setVerticalText(true, height);
     } else {
-      box.fitColumnHeight(area.width, area.height);
+      box.setVerticalText(true, Math.max(1, area.height / box.scaleY - box.strokeWidth));
     }
 
-    // Wrapping adds columns. Measure their actual footprint, including
-    // rotation, before keeping the unchanged axis inside the same fold.
     box.setCoords();
     let rect = box.getBoundingRect();
     const scale = Math.min(area.width / rect.width, area.height / rect.height);
@@ -1692,50 +1719,50 @@
       box.setCoords();
       rect = box.getBoundingRect();
     }
-    // Keep the authored anchor when it fits. Only fill centres both axes.
     const center = box.getCenterPoint();
     const constrain = (value: number, start: number, size: number, extent: number) =>
       Math.max(start + extent / 2, Math.min(value, start + size - extent / 2));
     center.x = action === "fill" ? area.left + area.width / 2
       : constrain(center.x, area.left, area.width, rect.width);
-    center.y = action === "enable" ? constrain(center.y, area.top, area.height, rect.height)
-      : area.top + area.height / 2;
+    center.y = action === "fill" ? area.top + area.height / 2
+      : constrain(center.y, area.top, area.height, rect.height);
     box.setPositionByOrigin(center, "center", "center");
     box.setCoords();
   }
 
   function setVertical(vertical: boolean) {
-    if (!(selection instanceof TouchTextbox) || !!selection.verticalText === vertical) return;
-    if (selection.verticalText) selection.setVerticalText(false, selection.height);
-    else layoutVertical(selection, "enable");
+    if (!(selection instanceof TouchTextbox) || selection.verticalText === vertical) return;
+    if (vertical && selection instanceof TextboxExt && selection.labelDeskSequence) layoutVertical(selection, "sequence");
+    else selection.setVerticalText(vertical);
     onChanged();
   }
 
   function setColumnHeight(input: HTMLInputElement) {
-    if (!(selection instanceof TouchTextbox)) return;
+    if (!(selection instanceof TouchTextbox) || !selection.verticalText || selection.autoHeight) return;
     const length = mm2px(input.valueAsNumber) / selection.scaleY;
-    if (input.validity.valid && Number.isFinite(length) && length > 0) {
+    if (input.validity.valid && Number.isFinite(length) && length > 0 &&
+        input.valueAsNumber !== px2mm(selection.height * selection.scaleY)) {
       selection.set("labelDeskColumnHeight", length);
       onChanged();
     }
     input.value = String(px2mm(selection.height * selection.scaleY));
   }
 
-  const fitTextWidth = () => {
-    if (!(selection instanceof TouchTextbox) || !selection.verticalText) return;
-    const { left, top, scaleX, scaleY, labelDeskColumnHeight } = selection;
-    layoutVertical(selection, "fit");
-    if (selection.left === left && selection.top === top && selection.scaleX === scaleX &&
-        selection.scaleY === scaleY && selection.labelDeskColumnHeight === labelDeskColumnHeight) return;
-    onChanged();
-  };
-
   /** Grow or shrink selected text to fill 90% of the label, then center it. */
   const fillTextToLabel = () => {
     if (!(selection instanceof TextboxExt) || !selection.text.trim()) return;
     if (selection.verticalText) {
+      const { left, top, scaleX, scaleY, fontSize, textAlign, labelDeskColumnHeight } = selection;
       layoutVertical(selection, "fill");
+      if (selection.left === left && selection.top === top && selection.scaleX === scaleX &&
+          selection.scaleY === scaleY && selection.fontSize === fontSize && selection.textAlign === textAlign &&
+          selection.labelDeskColumnHeight === labelDeskColumnHeight) return;
+      // Filling can reset scale. Keep the other direction's frame in paper units.
+      if (selection.labelDeskHorizontalWidth && selection.scaleX !== scaleX) {
+        selection.labelDeskHorizontalWidth *= scaleX / selection.scaleX;
+      }
     } else {
+      if (selection.labelDeskSavedColumnHeight) selection.labelDeskSavedColumnHeight *= selection.scaleY;
       selection.set("textAlign", "center");
       selection.fitFontToBounds(labelProps.size.width * 0.9, labelProps.size.height * 0.9);
       selection.canvas?.centerObject(selection);
@@ -1790,10 +1817,11 @@
     const fontAutoSize = selection instanceof TextboxExt && selection.fontAutoSize;
     const reverse = selection instanceof TouchTextbox && selection.labelDeskReverse === true;
     const vertical = selection instanceof TouchTextbox && selection.verticalText;
-    const autoWidth = selection instanceof TouchTextbox && selection.labelDeskAutoWidth === true;
+    const automatic = selection instanceof TouchTextbox &&
+      (vertical ? selection.autoHeight : selection.labelDeskAutoWidth === true);
     return { text: selection.text, fontFamily, fontWeight, fontSize, fontStyle, originY, lineHeight, charSpacing,
       vertical, columnHeight: px2mm(selection.height * selection.scaleY),
-      splitByGrapheme, textAlign, fontAutoSize, autoWidth, underline: selection.underline, reverse,
+      splitByGrapheme, textAlign, fontAutoSize, automatic, underline: selection.underline, reverse,
       fill: reverse ? "white" : selectedPaint(fill), backgroundColor: reverse ? "black" : selectedPaint(backgroundColor) };
   });
 
@@ -2961,7 +2989,7 @@
     {:else if qrState}
       {@render qrControls(qrState)}
     {/if}
-    {#key imagePanelKey ?? (selection instanceof fabric.ActiveSelection || vector || textProps || selection instanceof PaperTable
+    {#key imagePanelKey ?? textLayer ?? (selection instanceof fabric.ActiveSelection || vector || selection instanceof PaperTable
       ? selection : `${rev}-${selectionRevision}-${selection.constructor.name}`)}
       {#if vector}
         <div class="sec">
@@ -3075,8 +3103,11 @@
           {#if standalone}
             {@render sequenceControls()}
           {:else}
-            <TextContent object={selection} value={textProps.text} locked={isObjectLocked(selection)}
-              {trackDocumentInput} labels={labels.text} />
+            <!-- A textarea's native undo stack and editing session belong to its Fabric instance. -->
+            {#key textOwner}
+              <TextContent object={textOwner} value={textProps.text} locked={isObjectLocked(textOwner)}
+                {trackDocumentInput} labels={labels.text} />
+            {/key}
             {#if selection instanceof TextboxExt}
               {@render dynamicContent()}
             {/if}
@@ -3093,10 +3124,13 @@
             <div class="field">
               <label for="pp-fs">{labels.text.size}</label>
               <div class="size-actions">
-                <FontSizeField id="pp-fs" valuePx={textProps.fontSize} dpmm={labelProps.dpmm} minPx={1} maxPx={999}
-                  target={textOwner}
-                  labels={labels.text} {trackDocumentInput}
-                  onSubmit={textFontSizeSubmit(textOwner)} />
+                <!-- Size drafts and their submit callback belong to one object instance. -->
+                {#key textOwner}
+                  <FontSizeField id="pp-fs" valuePx={textProps.fontSize} dpmm={labelProps.dpmm} minPx={1} maxPx={999}
+                    target={textOwner}
+                    labels={labels.text} {trackDocumentInput}
+                    onSubmit={textFontSizeSubmit(textOwner)} />
+                {/key}
                 {#if selection instanceof TextboxExt}
                   <button id="pp-fill-label" class="fit-btn fill-label-btn" onclick={fillTextToLabel}
                     title={fillHint} aria-label={fillHint}>
@@ -3125,15 +3159,16 @@
               <button id="pp-vertical" aria-label={labels.text.vertical} class:on={textProps.vertical} aria-pressed={textProps.vertical}
                 onclick={() => setVertical(true)}>{labels.text.vertical}</button>
             </div>
-            {#if !textProps.vertical && !standalone}
+            {#if !standalone}
+              {@const autoId = textProps.vertical ? "pp-auto-height" : "pp-auto-width"}
+              {@const autoName = textProps.vertical ? labels.text.autoHeight : labels.text.autoWidth}
               <div class="field auto-width-field">
-                <label for="pp-auto-width">{labels.text.autoWidth}</label>
-                <button id="pp-auto-width" class="v toggle auto-width-toggle" class:on={textProps.autoWidth}
-                  aria-pressed={textProps.autoWidth}
-                  aria-label={labels.text.state(labels.text.autoWidth,
-                    textProps.autoWidth ? "on" : "off")}
-                  onclick={toggleAutoWidth}>
-                  {textProps.autoWidth ? labels.text.on : labels.text.off}
+                <label for={autoId}>{autoName}</label>
+                <button id={autoId} class="v toggle auto-width-toggle" class:on={textProps.automatic}
+                  aria-pressed={textProps.automatic}
+                  aria-label={labels.text.state(autoName, textProps.automatic ? "on" : "off")}
+                  onclick={toggleAutoSize}>
+                  {textProps.automatic ? labels.text.on : labels.text.off}
                 </button>
               </div>
             {/if}
@@ -3162,7 +3197,7 @@
                 {#each Object.entries(labels.text.anchorOptions) as [value, label]}<option {value}>{label}</option>{/each}
               </select>
             </div>
-            {#if textProps.vertical}
+            {#if textProps.vertical && !textProps.automatic}
               <div class="field">
                 <label for="pp-column-height">{labels.text.columnHeight}</label>
                 <NumberField locale={interfaceLocale} increment={0.5}>
@@ -3172,14 +3207,7 @@
               </div>
             {/if}
           </div>
-          {#if textProps.vertical}
-            <div class="field">
-              <label for="pp-fw2">{labels.text.wrapHeight}</label>
-              <button id="pp-fw2" class="v toggle" onclick={fitTextWidth}
-                title={labels.text.fitHeightHint} aria-label={labels.text.fitHeightHint}>{labels.text.fitLabel}</button>
-            </div>
-          {/if}
-          {#if selection instanceof TextboxExt && (textProps.vertical || !textProps.autoWidth)}
+          {#if selection instanceof TextboxExt && !textProps.automatic}
             <div class="field auto-width-field">
               <label for="pp-af">{labels.text.autoFit}</label>
               <button id="pp-af" class="v toggle auto-width-toggle" class:on={textProps.fontAutoSize}
@@ -3192,7 +3220,7 @@
             </div>
           {/if}
         </details>
-        <details class="sec fold" data-section="colors">
+        <details class="sec fold" data-section="colors" ontoggle={(e) => revealTextColors(e.currentTarget)}>
           <summary>{labels.text.colors}</summary>
           <div class="grid2 paints">
             {#each ["fill", "backgroundColor"] as const as key}

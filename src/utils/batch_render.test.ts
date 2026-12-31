@@ -93,7 +93,11 @@ it("preserves vertical grapheme and style offsets across soft wraps, blank colum
   const box = new TextboxExt("资产A12\n\n仓，甲。", { width: 230, fontSize: 24, angle: 30,
     styles: { 0: { 3: { fill: "red" } }, 2: { 1: { fill: "navy" } } } });
   const original = box.toObject();
-  box.setVerticalText(true, 72);
+  box.setVerticalText(true);
+  expect(box.textLines).toEqual(["资产A12", "", "仓，甲。"]);
+  expect(box.height).toBe(120);
+  box.setAutoHeight(false);
+  box.set("labelDeskColumnHeight", 72);
   expect(box.textLines).toEqual(["资产A", "12", "", "仓，甲", "。"]);
   expect(box.get2DCursorLocation(3)).toEqual({ lineIndex: 1, charIndex: 0 });
   expect(box.get2DCursorLocation(7)).toEqual({ lineIndex: 3, charIndex: 0 });
@@ -102,26 +106,51 @@ it("preserves vertical grapheme and style offsets across soft wraps, blank colum
   expect(box.getValueOfPropertyAt(3, 1, "fill")).toBe("navy");
   const clone = await box.clone();
   expect(clone.toObject()).toEqual(box.toObject());
-  clone.setVerticalText(false, 72);
-  expect(clone.toObject()).toEqual(original);
+  clone.setVerticalText(false);
+  expect(clone.toObject()).toEqual({ ...original, labelDeskSavedColumnHeight: 72 });
+  clone.setVerticalText(true);
+  expect(clone.toObject()).toEqual(box.toObject());
 });
 
 it.each([0, 12])("finishes a constrained multi-column fit in one edit after cloning (skew %i)", async skewY => {
   const box = new TextboxExt("资产A12\n仓库B34\n设备C56", {
     width: 150, fontSize: 32, angle: 45, skewY, strokeWidth: 1, strokeUniform: true, lineHeight: 1,
   });
-  box.setVerticalText(true, 160);
-  box.fitColumnHeight(180, 288);
-  expect(box.scaleY).toBeLessThan(1);
+  box.setVerticalText(true);
+  box.fitFontToBounds(180, 288);
+  expect(box.fontSize).toBeLessThan(32);
+  expect(box.scaleY).toBe(1);
   box.setCoords();
   expect(box.getBoundingRect().width).toBeLessThanOrEqual(180 + 1e-6);
   expect(box.textLines.join("")).toBe("资产A12仓库B34设备C56");
   const first = box.toObject();
-  box.fitColumnHeight(180, 288);
+  box.fitFontToBounds(180, 288);
   expect(box.toObject()).toEqual(first);
   const clone = await box.clone();
-  clone.fitColumnHeight(180, 288);
+  clone.fitFontToBounds(180, 288);
   expect(clone.toObject()).toEqual(first);
+});
+
+it("measures each automatic vertical field from its resolved text without sharing the previous row's height", async () => {
+  const box = new TextboxExt("组{部门}\nA", { left: 92, top: 14, originY: "top", angle: 30,
+    fontSize: 18, width: 118, labelDeskCsvBindings: "+", labelDeskAutoWidth: false, splitByGrapheme: true });
+  box.setVerticalText(true);
+  const doc = { version: "7.4.0", objects: [box.toObject()] } as unknown as FabricJson;
+  const output: unknown[] = [];
+  const rasterize = CustomCanvas.prototype.toCanvasElement;
+  vi.spyOn(CustomCanvas.prototype, "toCanvasElement").mockImplementation(function (this: CustomCanvas, ...args) {
+    const row = this.item(0) as TextboxExt;
+    output.push([row.textLines, row.height, row.fontSize, row.top, row.angle, row.autoHeight]);
+    return rasterize.apply(this, args);
+  });
+  for (const 部门 of ["财务部", "财务部档案", "财务部"]) await renderPrintCanvas(doc, label, { variables: { 部门 } });
+  expect(output).toEqual([
+    [["组财务部", "A"], 72, 18, 14, 30, true],
+    [["组财务部档案", "A"], 108, 18, 14, 30, true],
+    [["组财务部", "A"], 72, 18, 14, 30, true],
+  ]);
+  expect(box.text).toBe("组{部门}\nA");
+  expect(box.height).toBe(90);
 });
 
 it("fits each vertical variable row to its column without carrying size or text to the next row", async () => {

@@ -608,7 +608,7 @@ describe("horizontal auto width", () => {
     expect(reopened.labelDeskColumnHeight).toBeCloseTo(48, 6);
     expect(reopened.height).toBeCloseTo(48, 6);
 
-    reopened.setVerticalText(false, reopened.height);
+    reopened.setVerticalText(false);
     expect(reopened.verticalText).toBe(false);
     expect(reopened.labelDeskAutoWidth).toBe(true);
     expect(reopened.fontAutoSize).toBe(false);
@@ -640,5 +640,85 @@ describe("horizontal auto width", () => {
     expect(legacy.labelDeskAutoWidth).toBe(true);
     expect(legacy.width).toBeCloseTo(70, 6);
     expect((legacy.toObject() as unknown as { labelDeskAutoWidth?: boolean }).labelDeskAutoWidth).toBe(true);
+  });
+});
+
+describe("vertical auto height", () => {
+  it.each(["top", "center", "bottom"] as const)("holds the %s anchor after moves and size edits", originY => {
+    const box = makeAutoText("财务部", { originY, angle: 30, scaleY: 1.5, textAlign: "left" });
+    box.setVerticalText(true);
+    expect(box.height).toBe(60);
+    expect(box.autoHeight).toBe(true);
+    box.set({ left: 77, top: 35 });
+    const at = box.getPositionByOrigin("center", originY);
+    box.set("text", "财务部档案");
+    expect(box.height).toBe(100);
+    expect(box.textLines).toEqual(["财务部档案"]);
+    box.set("text", "设备\n\n维修中");
+    expect(box.textLines).toEqual(["设备", "", "维修中"]);
+    expect(box.height).toBe(60);
+    box.set("charSpacing", 100);
+    expect(box.height).toBe(64);
+    const width = box.width;
+    box.set("lineHeight", 1.5);
+    expect(box.width).toBeGreaterThan(width);
+    expect(box.height).toBe(64);
+    box.set({ fontSize: 15, fontFamily: "Georgia" });
+    expect(box.height).toBe(48);
+    box.set("text", "财务");
+    expect(box.height).toBe(31.5);
+    expect(box.getPositionByOrigin("center", originY).distanceFrom(at)).toBeCloseTo(0, 7);
+    expect(box).toMatchObject({ angle: 30, scaleY: 1.5, left: 77, top: 35, fontAutoSize: false });
+  });
+
+  it("measures styled graphemes and hard breaks, preserves caret positions and clears shrink on release", async () => {
+    const box = makeAutoText("A😀B\n字\n", { styles: { 0: { 1: { fontSize: 30, fill: "red" } } },
+      charSpacing: 50, textAlign: "right" });
+    box.setVerticalText(true);
+    expect(box.textLines).toEqual(["A😀B", "字", ""]);
+    expect(box.height).toBe(72);
+    expect(box._getLineLeftOffset(1)).toBe(52);
+    expect(box.get2DCursorLocation(3)).toEqual({ lineIndex: 0, charIndex: 3 });
+    expect(box.get2DCursorLocation(4)).toEqual({ lineIndex: 1, charIndex: 0 });
+    expect(box.getValueOfPropertyAt(0, 1, "fill")).toBe("red");
+    const before = box.toObject();
+    const copy = await box.clone();
+    expect(copy.toObject()).toEqual(before);
+    copy.setAutoHeight(false);
+    expect(copy.textLines).toEqual(box.textLines);
+    expect(copy.height).toBe(72);
+    copy.set({ labelDeskColumnHeight: 51, fontAutoSize: true });
+    expect(copy.textLines).toEqual(["A😀", "B", "字", ""]);
+    expect(copy.get2DCursorLocation(2)).toEqual({ lineIndex: 1, charIndex: 0 });
+    copy.setAutoHeight(true);
+    expect(copy.toObject()).toEqual(before);
+    expect(copy.fontAutoSize).toBe(false);
+  });
+
+  it("keeps the two fixed frames and their shrink choices separate on switches and reopen", async () => {
+    const box = makeAutoText("ABCD", { scaleX: 1.25, scaleY: 1.5 });
+    box.setAutoWidth(false);
+    box.set("fontAutoSize", true);
+    const width = box.width;
+    box.setVerticalText(true);
+    expect(box.autoHeight).toBe(true);
+    expect(box.fontAutoSize).toBe(false);
+    box.setAutoHeight(false);
+    box.set("labelDeskColumnHeight", 41);
+    expect(box.textLines).toEqual(["AB", "CD"]);
+    box.setVerticalText(false);
+    expect(box.labelDeskAutoWidth).toBe(false);
+    expect(box.width).toBe(width);
+    expect(box.fontAutoSize).toBe(true);
+    const reopened = await box.clone();
+    reopened.setVerticalText(true);
+    expect(reopened.autoHeight).toBe(false);
+    expect(reopened.height * reopened.scaleY).toBe(61.5);
+    expect(reopened.fontAutoSize).toBe(false);
+    reopened.setAutoHeight(true);
+    reopened.setVerticalText(false);
+    expect(reopened.width).toBe(width);
+    expect(reopened.fontAutoSize).toBe(true);
+    expect(reopened.toObject()).not.toHaveProperty("labelDeskSavedColumnHeight");
   });
 });

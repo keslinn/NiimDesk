@@ -47,7 +47,7 @@ export type TextSettingsText = {
   anchor: string; anchors: { top: string; center: string; bottom: string };
   anchorOptions: { top: string; center: string; bottom: string };
   foreground: string; background: string; spacing: string; lineHeight: string;
-  vertical: string; columnHeight: string; columnSpacing: string; fitHeightHint: string;
+  vertical: string; columnHeight: string; columnSpacing: string;
   bulk: string;
   size: string;
   sizeMixed: string;
@@ -60,9 +60,8 @@ export type TextSettingsText = {
   alignOptions: { left: string; center: string; right: string };
   alignAction: (direction: string) => string;
   autoWidth: string;
+  autoHeight: string;
   autoFit: string;
-  wrapHeight: string;
-  fitLabel: string;
   fillLabel: string;
   fillTextHint: string;
   fillVerticalHint: string;
@@ -244,8 +243,7 @@ export const propsPanelText = {
         bottom: "底部固定，向上扩展",
       },
       foreground: "文字颜色", background: "文本框背景色", spacing: "字间距", lineHeight: "行距",
-      vertical: "竖排", columnHeight: "列高 · mm", columnSpacing: "列距倍数",
-      fitHeightHint: "按文字方向和可用区域调整列高并垂直居中。分折时仅适应文字所在折幅。文字从上到下排列，向左换列。",
+      vertical: "竖排", columnHeight: "列高 · mm", columnSpacing: "列距",
       size: "字号 · pt",
       sizeMixed: "多种字号",
       fontSizeDecrease: "减小字号",
@@ -256,10 +254,8 @@ export const propsPanelText = {
       align: "文本对齐",
       alignOptions: { left: "左", center: "居中", right: "右" },
       alignAction: (direction) => `文本对齐：${direction}`,
-      autoWidth: "自动宽度",
+      autoWidth: "自动宽度", autoHeight: "自动高度",
       autoFit: "文字过长时自动缩小",
-      wrapHeight: "换列高度",
-      fitLabel: "适应标签",
       fillLabel: "铺满标签",
       fillTextHint: "将文字缩放到标签的 90%，并在标签内居中。",
       fillVerticalHint: "将竖排文字缩放到可打印区域的 90% 并居中。分折时仅使用文字所在折幅。",
@@ -421,7 +417,6 @@ export const propsPanelText = {
       },
       foreground: "Text color", background: "Text box background", spacing: "Character spacing", lineHeight: "Line height",
       vertical: "Vertical text", columnHeight: "Column height · mm", columnSpacing: "Column spacing",
-      fitHeightHint: "Fit the column height to the text direction and available space, then center vertically. On a folded label, use only the current panel. Read top to bottom, columns right to left.",
       size: "Size · pt",
       sizeMixed: "Mixed",
       fontSizeDecrease: "Decrease font size",
@@ -432,10 +427,8 @@ export const propsPanelText = {
       align: "Text alignment",
       alignOptions: { left: "Left", center: "Center", right: "Right" },
       alignAction: (direction) => `Align text: ${direction.toLowerCase()}`,
-      autoWidth: "Auto width",
+      autoWidth: "Auto width", autoHeight: "Auto height",
       autoFit: "Shrink text when too long",
-      wrapHeight: "Wrap height",
-      fitLabel: "Fit label",
       fillLabel: "Fill label",
       fillTextHint: "Resize and center this text within 90% of the label.",
       fillVerticalHint: "Resize and center vertical text within 90% of the printable area of the current panel.",

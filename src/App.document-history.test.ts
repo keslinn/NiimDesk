@@ -1419,6 +1419,179 @@ it("restores the horizontal frame and vertical layout through document history",
   expect(box().toObject()).toEqual(before);
 });
 
+describe("single text inspector history", () => {
+  const panel = () => document.querySelector<HTMLElement>(".props")!;
+  const folds = () => [...panel().querySelectorAll<HTMLDetailsElement>("details[data-section]")];
+  const view = () => ({
+    open: folds().filter(section => section.open).map(section => section.dataset.section),
+    scroll: panel().scrollTop,
+  });
+  const lookAt = (scroll: number, ...open: string[]) => {
+    for (const section of folds()) section.open = open.includes(section.dataset.section!);
+    panel().scrollTop = scroll;
+  };
+
+  it("keeps the current folds and scroll, then edits the restored vertical object", async () => {
+    selectObject(object => object instanceof TextboxExt);
+    await settle();
+    await click("#pp-vertical");
+    await click("#pp-auto-height");
+    const height = "#pp-column-height";
+    lookAt(140, "layout");
+    await changeField(height, "13.2");
+    await changeField(height, "9");
+    const original = canvas.getActiveObject()!;
+    const value = () => document.querySelector<HTMLInputElement>(height)!.value;
+    const first = view();
+    button(undo).focus();
+    await click(undo);
+    expect(canvas.getActiveObject()).not.toBe(original);
+    expect(value()).toBe("13.2");
+    expect(view()).toEqual(first);
+    expect(document.activeElement).toBe(button(undo));
+    lookAt(220, "variables", "colors", "geometry");
+    const latest = view();
+    expect(button(redo).disabled).toBe(false);
+    await click(redo);
+    expect(view()).toEqual(latest);
+    expect(value()).toBe("9");
+    lookAt(100, "layout");
+    await changeField(height, "10");
+    expect(canvas.getActiveObject()!.height).toBeCloseTo(80);
+    await click(undo);
+    expect(value()).toBe("9");
+    lookAt(0);
+    await click(redo);
+    expect(view()).toEqual({ open: [], scroll: 0 });
+    expect(value()).toBe("10");
+  });
+
+  it("keeps a newer view during a staged restore but starts a fresh native text session", async () => {
+    selectObject(object => object instanceof TextboxExt);
+    await settle();
+    lookAt(66, "layout");
+    await changeField("#pp-spacing", "60");
+    const oldInput = document.querySelector("#pp-content")!;
+    const held = gate();
+    const load = FileUtils.loadCanvasState.bind(FileUtils);
+    vi.spyOn(FileUtils, "loadCanvasState").mockImplementationOnce(async (destination, state) => {
+      await held.pending;
+      return load(destination, state);
+    });
+    await click(undo);
+    lookAt(172, "variables", "geometry");
+    held.release();
+    await settle();
+    expect(view()).toEqual({ open: ["variables", "geometry"], scroll: 172 });
+    expect(oldInput.isConnected).toBe(false);
+    expect(button(redo).disabled).toBe(false);
+    await click(redo);
+    expect((canvas.getActiveObject() as TextboxExt).charSpacing).toBe(60);
+    expect(view()).toEqual({ open: ["variables", "geometry"], scroll: 172 });
+  });
+
+  it("leaves the original inspector usable on a failed install and retries from its current view", async () => {
+    const original = selectObject(object => object instanceof TextboxExt);
+    await settle();
+    lookAt(165, "layout", "geometry");
+    await changeField("#pp-spacing", "30");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(canvas, "setLabelProps").mockImplementationOnce(() => { throw new Error("Install failed"); });
+    await click(undo);
+    expect(documentStatusText()).toBe(activeEditorStatus().documentState.restoreFailed);
+    expect(canvas.getActiveObject()).toBe(original);
+    expect(view()).toEqual({ open: ["layout", "geometry"], scroll: 165 });
+    expect(button(redo).disabled).toBe(true);
+    lookAt(78, "layout");
+    await click(undo);
+    expect(view()).toEqual({ open: ["layout"], scroll: 78 });
+    expect(button(redo).disabled).toBe(false);
+  });
+
+  it("does not pass the inspector to an identical copy, a reselected layer or a resurrected copy", async () => {
+    const original = selectObject(object => object instanceof TextboxExt);
+    await settle();
+    const initial = view();
+    lookAt(170, "layout", "geometry");
+    const count = canvas.getObjects().length;
+    key("d");
+    await vi.waitFor(() => expect(canvas.getObjects()).toHaveLength(count + 1));
+    await settle();
+    const duplicate = canvas.getActiveObject()!;
+    expect(duplicate).not.toBe(original);
+    expect(view()).toEqual(initial);
+    lookAt(110, "colors");
+    canvas.setActiveObject(original);
+    await settle();
+    expect(view()).toEqual(initial);
+    lookAt(150, "layout");
+    canvas.discardActiveObject();
+    await settle();
+    canvas.setActiveObject(original);
+    await settle();
+    expect(view()).toEqual(initial);
+    canvas.setActiveObject(duplicate);
+    await settle();
+    lookAt(120, "layout");
+    await click(undo);
+    await click(redo);
+    expect(canvas.getActiveObject()?.type).toBe("textbox");
+    expect(view()).toEqual(initial);
+  });
+
+  it("keeps a focused section heading visible when undo brings back the fixed column controls", async () => {
+    selectObject(object => object instanceof TextboxExt);
+    await settle();
+    await click("#pp-vertical");
+    await click("#pp-auto-height");
+    await click("#pp-auto-height");
+    lookAt(0, "layout");
+    const heading = panel().querySelector<HTMLElement>('[data-section="geometry"] > summary')!;
+    vi.spyOn(panel(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 79, 300, 753));
+    vi.spyOn(heading, "getBoundingClientRect").mockImplementation(() => {
+      const top = panel().querySelector("#pp-column-height") ? 890.75 : 782.97;
+      return new DOMRect(0, top - panel().scrollTop, 300, 38);
+    });
+    heading.focus();
+    expect(document.activeElement).toBe(heading);
+    const historyKey = async (shiftKey = false) => {
+      heading.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, shiftKey, bubbles: true, cancelable: true }));
+      await settle();
+    };
+    await historyKey();
+    expect(panel().querySelector("#pp-column-height")).toBeTruthy();
+    expect(document.activeElement).toBe(heading);
+    expect(view()).toEqual({ open: ["layout"], scroll: 97 });
+    expect(heading.getBoundingClientRect().bottom).toBeLessThanOrEqual(832);
+    await historyKey(true);
+    expect(panel().querySelector("#pp-column-height")).toBeNull();
+    expect(document.activeElement).toBe(heading);
+    expect(heading.getBoundingClientRect().bottom).toBeLessThanOrEqual(832);
+  });
+
+  it("does not follow a color heading that the user already scrolled behind the sticky header", async () => {
+    selectObject(object => object instanceof TextboxExt);
+    await settle();
+    lookAt(80, "layout");
+    await changeField("#pp-spacing", "100");
+    const header = panel().querySelector<HTMLElement>(".p-head")!;
+    const colors = panel().querySelector<HTMLElement>('[data-section="colors"] > summary')!;
+    header.style.position = "sticky";
+    vi.spyOn(panel(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 109, 300, 324));
+    vi.spyOn(header, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 109, 300, 51));
+    vi.spyOn(colors, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 822 - panel().scrollTop, 300, 38));
+    colors.focus();
+    lookAt(684, "layout", "colors", "geometry");
+    await settle();
+    const latest = view();
+    expect(document.activeElement).toBe(colors);
+    key("z");
+    await settle();
+    expect(button(redo).disabled).toBe(false);
+    expect(view()).toEqual(latest);
+  });
+});
+
 function typeTextInput(box: TextboxExt, value: string, inputType = "insertText") {
   const input = box.hiddenTextarea!;
   expect(input, "text input").toBeTruthy();
@@ -1834,6 +2007,113 @@ it("shows auto shrink only for fixed horizontal width and clears it when auto wi
   }
 });
 
+it.each([
+  { originY: "center", angle: 90 },
+  { originY: "bottom", angle: 0 },
+  { originY: "top", angle: 30 },
+] as const)("holds the moved $originY anchor during vertical Fabric input at $angle degrees", async ({ originY, angle }) => {
+  await openEmptyLabel(400, 240);
+  await click('[data-tool="text"]');
+  const text = canvas.getActiveObject() as TextboxExt;
+  typeTextInput(text, "财务部");
+  text.exitEditing();
+  await settle();
+  await click("#pp-vertical");
+  await changeSelect("#pp-anchor", originY);
+  await changeField("#pp-a", String(angle));
+  await changeField("#pp-x", "24");
+  await changeField("#pp-y", "16");
+  const initial = text.toObject();
+  const at = text.getPositionByOrigin("center", originY);
+  text.enterEditing();
+  for (const value of ["财务部档案", "设备\n维修中", "财务部"]) {
+    typeTextInput(text, value);
+    await settle();
+    expect(text.getPositionByOrigin("center", originY).distanceFrom(at)).toBeCloseTo(0, 6);
+    expect(text.textLines).toEqual(value.split("\n"));
+  }
+  text.exitEditing();
+  await settle();
+  expect(text.toObject()).toEqual(initial);
+});
+
+it("commits a vertical midpoint resize once and leaves saved state and redo intact for cancelled gestures", async () => {
+  await openEmptyLabel(400, 240);
+  await click('[data-zoom="actual"]');
+  await click('[data-tool="text"]');
+  const box = () => canvas.item(0) as TextboxExt;
+  typeTextInput(box(), "财务部档案");
+  document.querySelector<HTMLInputElement>("#pp-fs")!.focus();
+  await settle();
+  await click("#pp-vertical");
+  await saveAndViewLibrary("Automatic columns");
+  await click(".dialog .x");
+  canvas.setActiveObject(box());
+  await settle();
+  await click("#pp-underline");
+  await click(undo);
+  const before = box().toObject();
+  expect(box().height).toBe(120);
+  expect(box().autoHeight).toBe(true);
+  expect(hasUnsavedChanges()).toBe(false);
+  const move = async (op: "click" | "across" | "return" | "cancel" | "resize") => {
+    const text = box();
+    canvas.setActiveObject(text);
+    text.setCoords();
+    const start = text.oCoords.mb.scalarMultiply(canvas.getRetinaScaling());
+    const mouse = (type: string, dx: number, dy: number) =>
+      (type === "mousedown" ? canvas.upperCanvasEl : document).dispatchEvent(new MouseEvent(type, {
+        clientX: start.x + dx, clientY: start.y + dy + 2, bubbles: true, button: 0, buttons: type === "mouseup" ? 0 : 1,
+      }));
+    mouse("mousedown", 0, 0);
+    expect(canvas._currentTransform?.corner).toBe("mb");
+    if (op !== "click") mouse("mousemove", 4, op === "across" ? 0 : -44);
+    if (op === "return") mouse("mousemove", 0, 0);
+    if (op === "cancel") {
+      expect(text.autoHeight).toBe(false);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      mouse("mousemove", 0, -55);
+    }
+    mouse("mouseup", 0, op === "resize" ? -44 : 0);
+    await settle();
+  };
+  for (const op of ["click", "across", "return", "cancel"] as const) {
+    await move(op);
+    expect(box().toObject(), op).toEqual(before);
+    expect(hasUnsavedChanges(), op).toBe(false);
+    expect(button(redo).disabled, op).toBe(false);
+  }
+  await click(redo);
+  expect(box().underline).toBe(true);
+  await click(undo);
+  const anchor = box().getPositionByOrigin("center", "top");
+  await move("resize");
+  expect(box().autoHeight).toBe(false);
+  expect(box().height).toBeCloseTo(76);
+  expect(box().textLines).toEqual(["财务部", "档案"]);
+  expect(box().getPositionByOrigin("center", "top")).toEqual(anchor);
+  expect(document.querySelector<HTMLInputElement>("#pp-column-height")!.value).toBe("9.5");
+  expect(hasUnsavedChanges()).toBe(true);
+  expect(button(redo).disabled).toBe(true);
+  const after = box().toObject();
+  await click(undo);
+  expect(box().toObject()).toEqual(before);
+  expect(hasUnsavedChanges()).toBe(false);
+  await click(redo);
+  expect(box().toObject()).toEqual(after);
+  expect(box().textLines).toEqual(["财务部", "档案"]);
+  await changeField("#pp-column-height", "-1");
+  expect(box().toObject()).toEqual(after);
+  await changeField("#pp-column-height", "12");
+  expect(box().textLines).toEqual(["财务部档", "案"]);
+  await click("#pp-af");
+  await click("#pp-auto-height");
+  expect(box().fontAutoSize).toBe(false);
+  expect(box().height).toBe(120);
+  expect(box().textLines).toEqual(["财务部档案"]);
+  expect(document.querySelector("#pp-column-height,#pp-af")).toBeNull();
+});
+
 it("keeps vertical auto shrink through editing and save reopen and clears it when auto-width horizontal returns", async () => {
   await openEmptyLabel(240, 128);
   const glyphs = vi.spyOn(FabricText.prototype, "_measureChar").mockImplementation((_char, style) => ({
@@ -1851,6 +2131,10 @@ it("keeps vertical auto shrink through editing and save reopen and clears it whe
     expect(box.labelDeskAutoWidth).toBe(true);
     const columnHeight = box.labelDeskColumnHeight!;
     expect(columnHeight).toBeGreaterThan(0);
+    expect(box.autoHeight).toBe(true);
+    await click("#pp-auto-height");
+    expect(box.autoHeight).toBe(false);
+    expect(box.height).toBe(columnHeight);
     await click("#pp-af");
     expect(box.fontAutoSize).toBe(true);
     const originalSize = box.fontSize;
@@ -2517,14 +2801,15 @@ it.each([
   box.set({ text: "资产A12", width: 230, fontSize: 32, strokeWidth: 0, lineHeight: 1,
     labelDeskAutoWidth: false, originX: "center", originY: "center", left: 240, top, textAlign });
   await click("#pp-vertical");
-  expect(box.labelDeskColumnHeight).toBe(144);
-  expect(box.textLines).toEqual(["资产A1", "2"]);
-  const height = document.querySelector<HTMLInputElement>("#pp-column-height")!;
-  height.value = "19";
-  height.dispatchEvent(new Event("change", { bubbles: true }));
-  await settle();
+  expect(box.autoHeight).toBe(true);
+  expect(box.labelDeskColumnHeight).toBe(160);
+  expect(box.textLines).toEqual(["资产A12"]);
+  expect(document.querySelector("#pp-fw2,#pp-column-height")).toBeNull();
+  await click("#pp-auto-height");
+  await changeField("#pp-column-height", "19");
   expect(box.height).toBe(152);
-  await click("#pp-fw2");
+  await changeField("#pp-column-height", "18");
+  expect(box.labelDeskColumnHeight).toBe(144);
   expectBounds(box, { left: 203.84, top: top - 72, width: 72.32, height: 144 });
   expect(box.textLines).toEqual(["资产A1", "2"]);
   await click("#pp-fill-label");
@@ -2547,8 +2832,14 @@ it("keeps a rotated vertical frame in the original panel after a leading tail", 
   box.set({ text: "资产A12", width: 100, fontSize: 32, strokeWidth: 0, angle: 90,
     labelDeskAutoWidth: false, originX: "left", originY: "top", scaleY: 1.5 });
   box.setPositionByOrigin(new Point(260, 160), "center", "center");
-  for (const button of ["#pp-vertical", "#pp-fw2", "#pp-fill-label"]) {
-    await click(button);
+  await click("#pp-vertical");
+  expect(box.textLines).toEqual(["资产A12"]);
+  expect(box.scaleY).toBe(1.5);
+  expect(box.getBoundingRect().left).toBeLessThan(90);
+  for (const mode of ["auto", "fixed"]) {
+    if (mode === "fixed") await click("#pp-auto-height");
+    await click("#pp-fill-label");
+    expect(box.autoHeight).toBe(mode === "auto");
     const rect = box.getBoundingRect();
     expect(rect.left).toBeGreaterThanOrEqual(90 - 1e-6);
     expect(rect.left + rect.width).toBeLessThanOrEqual(270 + 1e-6);
@@ -2576,7 +2867,8 @@ it.each([
   box.setPositionByOrigin(new Point(180, 130), "center", "center");
   await click("#pp-vertical");
   const before = box.toObject();
-  await click("#pp-fw2");
+  await click("#pp-fill-label");
+  expect(box.autoHeight).toBe(true);
   const fitted = box.toObject();
   expect(fitted).not.toEqual(before);
   expect(box.textLines.join("")).toBe("资产A12");
@@ -2590,7 +2882,7 @@ it.each([
   expect(rect.left + rect.width).toBeLessThanOrEqual(270 + 1e-6);
   expect(rect.top).toBeGreaterThanOrEqual(16 - 1e-6);
   expect(rect.top + rect.height).toBeLessThanOrEqual(304 + 1e-6);
-  for (let i = 0; i < 5; i++) await click("#pp-fw2");
+  for (let i = 0; i < 5; i++) await click("#pp-fill-label");
   expect(box.toObject()).toEqual(fitted);
   await click(undo);
   expect(canvas.item(0).toObject()).toEqual(before);
@@ -2611,7 +2903,8 @@ it("uses the nearest fold for a text centre in the tail, and preserves a fitting
   expect(box.toObject()).toEqual(before);
   box.set("top", 5);
   await click("#pp-vertical");
-  expect(box.getBoundingRect().top).toBeCloseTo(86);
+  expect(box.getBoundingRect().top).toBeCloseTo(5);
+  await click("#pp-auto-height");
   await click("#pp-fill-label");
   expect(box.getCenterPoint()).toMatchObject({ x: 240, y: 140 });
   expect(box.height).toBe(108);
@@ -12474,6 +12767,33 @@ describe("property select document history", () => {
     expect(input.getBoundingClientRect().top).toBeGreaterThan(150);
     expect(button(redo).disabled).toBe(false);
     if (kind === "image") expect([imageFold("crop").open, imageFold("tone").open]).toEqual([true, true]);
+  });
+
+  it("keeps the focused text anchor usable across keyboard undo and redo", async () => {
+    selectObject(object => object instanceof TextboxExt);
+    await settle();
+    const layout = document.querySelector<HTMLDetailsElement>('.props details[data-section="layout"]')!;
+    layout.open = true;
+    const input = field("anchor");
+    const initial = input.value;
+    const next = initial === "bottom" ? "top" : "bottom";
+    await choose("anchor", next);
+    const panel = document.querySelector<HTMLElement>(".props")!;
+    // The entire control fits, with only one pixel to spare. Do not move
+    // it for decorative padding. An obscured choice still has to be shown.
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 300, 500));
+    vi.spyOn(input, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 687 - panel.scrollTop, 120, 32));
+    panel.scrollTop = 120;
+    expect(await press(input, undoKey)).toBe(true);
+    expect(input.value).toBe(initial);
+    expect(document.activeElement).toBe(input);
+    expect(panel.scrollTop).toBe(120);
+    panel.scrollTop = 0;
+    expect(await press(input, { ...undoKey, shiftKey: true })).toBe(true);
+    expect(input.value).toBe(next);
+    expect(document.activeElement).toBe(input);
+    expect(layout.open).toBe(true);
+    expect(input.getBoundingClientRect().bottom).toBe(600);
   });
 
   it("resets scroll for closing date details instead of following the removed choice", async () => {

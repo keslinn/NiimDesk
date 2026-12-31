@@ -932,11 +932,11 @@ export function calendarTextBounds(source: TextboxExt, formatDate: PrintDateForm
   const text = printContent(source, source.text, undefined, formatDate, 0, replacements, values);
   const { left, top, originX, originY, angle, scaleX, scaleY, skewX, skewY, flipX, flipY, strokeWidth, strokeUniform,
     fontFamily, fontSize, fontWeight, fontStyle, charSpacing, lineHeight, textAlign, direction, width, fontAutoSize,
-    splitByGrapheme, labelDeskAutoWidth, labelDeskColumnHeight } = source;
+    splitByGrapheme, labelDeskAutoWidth, labelDeskAutoHeight, labelDeskColumnHeight } = source;
   const sample = new TextboxExt(source.text, {
     left, top, originX, originY, angle, scaleX, scaleY, skewX, skewY, flipX, flipY, strokeWidth, strokeUniform,
     fontFamily, fontSize, fontWeight, fontStyle, charSpacing, lineHeight, textAlign, direction, width, fontAutoSize,
-    splitByGrapheme, labelDeskAutoWidth, labelDeskColumnHeight,
+    splitByGrapheme, labelDeskAutoWidth, labelDeskAutoHeight, labelDeskColumnHeight,
   });
   try {
     if (Object.keys(source.styles).length) sample.styles = stylesForRow(source, text, replacements);

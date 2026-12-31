@@ -333,6 +333,7 @@
   // moves the canvas under a held pointer and shifts drag coordinates, so the
   // sheet waits until the canvas gesture ends before it changes the layout.
   let canvasGestureActive = $state(false);
+  let cancelColumnDrag: (() => void) | undefined;
   // Fabric mutates an ActiveSelection in place when a shift-click adds or
   // removes a member. The instance identity is unchanged, so the property
   // panel needs this counter to refresh the header, geometry and controls.
@@ -3819,6 +3820,11 @@
     }
 
     if (!inField && !editingText && e.key === "Escape") {
+      if (cancelColumnDrag) {
+        e.preventDefault();
+        cancelColumnDrag();
+        return;
+      }
       const previous = canvas?.cancelMarquee();
       if (lockedFocus.length) {
         lockedFocus = [];
@@ -6576,7 +6582,18 @@
       if (lockedFocus.length && e.type === "mousemove" && canvas?.hasDraggedMarquee()) lockedFocus = [];
     });
     let pendingWidthDrag: { restore: () => void; transform: fabric.Transform } | undefined;
-    canvas.on("before:transform", ({ transform }) => {
+    canvas.on("before:transform", ({ e, transform }) => {
+      cancelColumnDrag = undefined;
+      if (transform?.target instanceof TouchTextbox && transform.target.verticalText &&
+          (transform.corner === "mt" || transform.corner === "mb")) {
+        // Let the same handler restore the exact press state, then ignore
+        // further motion until Fabric releases this pointer and history hold.
+        cancelColumnDrag = () => {
+          transform.actionHandler?.(e, transform, transform.ex, transform.ey);
+          transform.actionHandler = undefined;
+          rev++;
+        };
+      }
       if (transform?.action === "drag") {
         selectionMoves.set(transform, CanvasUtils.trackSelectionTranslation(transform.target));
       }
@@ -6621,6 +6638,7 @@
     });
     fitObserver?.observe(canvasAreaEl);
     const finishTransform = () => {
+      cancelColumnDrag = undefined;
       endTransform?.();
       endTransform = undefined;
       canvasGestureActive = false;
@@ -6637,6 +6655,8 @@
     canvas.on("mouse:up", finishTransform);
     const touchCanvas = canvas;
     const onTouchCancel = (event: TouchEvent) => {
+      if (touchCanvas.mainTouchId !== undefined &&
+          Array.from(event.changedTouches).some(t => t.identifier === touchCanvas.mainTouchId)) cancelColumnDrag?.();
       if (touchCanvas.finishOwnedTouch(event)) finishTransform();
     };
     document.addEventListener("touchcancel", onTouchCancel);

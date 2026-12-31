@@ -71,7 +71,13 @@ describe("text object settings text", () => {
       center: "中部固定，上下扩展",
       bottom: "底部固定，向上扩展",
     });
-    expect(en.fitLabel).toBe("Fit label");
+    expect(zh.autoHeight).toBe("自动高度");
+    expect(en.autoHeight).toBe("Auto height");
+    expect(zh.columnSpacing).toBe("列距");
+    expect(en.columnSpacing).toBe("Column spacing");
+    for (const text of [zh, en]) {
+      for (const retired of ["fitLabel", "fitHeightHint", "wrapHeight"]) expect(text).not.toHaveProperty(retired);
+    }
     expect(zh.fillLabel).toBe("铺满标签");
     expect(en.fillLabel).toBe("Fill label");
   });

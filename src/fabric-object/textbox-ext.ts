@@ -13,6 +13,9 @@ interface UniqueTextboxExtProps {
   labelDeskColumnHeight?: number;
   labelDeskHorizontalWidth?: number;
   labelDeskAutoWidth?: boolean;
+  labelDeskAutoHeight?: boolean;
+  labelDeskSavedColumnHeight?: number;
+  labelDeskOtherShrink?: boolean;
   fontAutoSize: boolean;
 }
 
@@ -51,36 +54,117 @@ export class TouchTextbox<
   SProps extends fabric.SerializedTextboxProps = fabric.SerializedTextboxProps,
   EventSpec extends fabric.ITextEvents = fabric.ITextEvents,
 > extends fabric.Textbox<Props, SProps, EventSpec> {
-  static override textLayoutProperties = [...fabric.Textbox.textLayoutProperties, "splitByGrapheme", "labelDeskColumnHeight", "labelDeskAutoWidth"];
-  static override cacheProperties = [...fabric.Textbox.cacheProperties, "splitByGrapheme", "labelDeskReverse", "labelDeskMinUnderline", "labelDeskColumnHeight", "labelDeskAutoWidth"];
+  static override textLayoutProperties = [...fabric.Textbox.textLayoutProperties, "splitByGrapheme", "labelDeskColumnHeight", "labelDeskAutoWidth", "labelDeskAutoHeight"];
+  static override cacheProperties = [...fabric.Textbox.cacheProperties, "splitByGrapheme", "labelDeskReverse", "labelDeskMinUnderline", "labelDeskColumnHeight", "labelDeskAutoWidth", "labelDeskAutoHeight"];
   declare labelDeskReverse?: boolean;
   declare labelDeskMinUnderline?: boolean;
   declare labelDeskColumnHeight?: number;
   declare labelDeskHorizontalWidth?: number;
   declare labelDeskAutoWidth?: boolean;
+  declare labelDeskAutoHeight?: boolean;
+  declare labelDeskSavedColumnHeight?: number;
+  declare labelDeskOtherShrink?: boolean;
 
   get verticalText() {
     return Number.isFinite(this.labelDeskColumnHeight) && this.labelDeskColumnHeight! > 0;
   }
 
-  setVerticalText(enabled: boolean, availableHeight: number) {
+  get autoHeight() {
+    return this.verticalText && this.labelDeskAutoHeight === true;
+  }
+
+  // A positive column height still identifies vertical text in snapshots. Only
+  // an explicit auto flag makes it follow the content, including in print clones.
+  setVerticalText(enabled: boolean, availableHeight?: number) {
     if (enabled === this.verticalText) return;
-    if (enabled) {
+    const sequence = "labelDeskSequence" in this && !!this.labelDeskSequence;
+    let savedHeight = this.labelDeskSavedColumnHeight;
+    if (enabled && sequence && availableHeight !== undefined) {
+      // Standalone sequences retain the original fold-constrained layout.
       const count = this._unwrappedTextLines.reduce((n, line) => Math.max(n, line.length), 1);
       const length = count * this.fontSize + (count - 1) * this._getWidthOfCharSpacing();
-      this.set({ labelDeskHorizontalWidth: this.width,
-        labelDeskColumnHeight: Math.max(this.fontSize, Math.min(availableHeight, length)) });
-    } else {
-      const patch: Record<string, unknown> = {
-        width: Number.isFinite(this.labelDeskHorizontalWidth) && this.labelDeskHorizontalWidth! > 0
-          ? this.labelDeskHorizontalWidth : this.height,
-        labelDeskColumnHeight: undefined, labelDeskHorizontalWidth: undefined,
-      };
-      // Returning to auto-width horizontal text makes auto-shrink mutually exclusive.
-      if (this.labelDeskAutoWidth === true && "fontAutoSize" in this) patch.fontAutoSize = false;
-      this.set(patch as unknown as Partial<Props>);
+      savedHeight = Math.max(this.fontSize, Math.min(availableHeight, length));
     }
+    const patch: Record<string, unknown> = enabled ? {
+      labelDeskHorizontalWidth: this.width,
+      labelDeskColumnHeight: savedHeight ?? this.fontSize,
+      labelDeskAutoHeight: savedHeight === undefined ? true : undefined,
+      labelDeskSavedColumnHeight: undefined,
+    } : {
+      width: Number.isFinite(this.labelDeskHorizontalWidth) && this.labelDeskHorizontalWidth! > 0
+        ? this.labelDeskHorizontalWidth : this.height,
+      labelDeskSavedColumnHeight: this.autoHeight || sequence ? undefined : this.labelDeskColumnHeight,
+      labelDeskColumnHeight: undefined, labelDeskAutoHeight: undefined, labelDeskHorizontalWidth: undefined,
+    };
+    // Shrink belongs to the inactive fixed frame, never to the new automatic axis.
+    if ("fontAutoSize" in this && !sequence) {
+      patch.labelDeskOtherShrink = this.fontAutoSize === true ? true : undefined;
+      patch.fontAutoSize = (enabled ? savedHeight !== undefined : !this.labelDeskAutoWidth) && !!this.labelDeskOtherShrink;
+    }
+    this.set(patch as unknown as Partial<Props>);
     this.setControlsVisibility({ ml: !enabled, mr: !enabled });
+  }
+
+  setAutoHeight(enabled: boolean) {
+    if (!this.verticalText || this.autoHeight === enabled || !this.editable) return false;
+    this.set({
+      labelDeskAutoHeight: enabled ? true : undefined,
+      labelDeskColumnHeight: this.height,
+      ...(enabled && "fontAutoSize" in this ? { fontAutoSize: false } : {}),
+    });
+    return true;
+  }
+
+  static override createControls() {
+    const { controls } = super.createControls();
+    for (const side of ["mt", "mb"]) {
+      controls[side] = new fabric.Control({
+        y: side === "mt" ? -0.5 : 0.5,
+        actionName: "resizing",
+        cursorStyleHandler: fabric.controlsUtils.scaleCursorStyleHandler,
+        getVisibility(object, key) {
+          return object instanceof TouchTextbox && object.verticalText && object.editable &&
+            object.selectable && !object.lockScalingY && !object.group &&
+            fabric.Control.prototype.getVisibility.call(this, object, key);
+        },
+        getActionHandler(_, object) {
+          if (object instanceof TouchTextbox) return object.columnHeightDrag(side === "mt");
+        },
+      });
+    }
+    return { controls };
+  }
+
+  private columnHeightDrag(fromTop: boolean): fabric.TransformActionHandler {
+    const { left, top, height, scaleY, labelDeskColumnHeight, labelDeskAutoHeight } = this;
+    const opposite = fromTop ? "bottom" : "top";
+    const anchor = this.getPositionByOrigin("center", opposite);
+    const angle = fabric.util.degreesToRadians(this.angle);
+    const axis = new fabric.Point(-Math.sin(angle), Math.cos(angle)).scalarDivide(scaleY);
+    // Measure from the actual press within the hit area. Reflow can add columns
+    // and move the centre, so neither the initial axis nor the anchor may drift.
+    return fabric.controlsUtils.wrapWithFireEvent("resizing", (_, transform, x, y) => {
+      const delta = (x - transform.ex) * axis.x + (y - transform.ey) * axis.y;
+      if (Math.abs(delta) <= 1e-6) {
+        if (!transform.actionPerformed) return false;
+      } else {
+        const requested = Math.max(1, height + (fromTop ? -delta : delta));
+        if (requested === this.height) return false;
+        this.set({ labelDeskAutoHeight: undefined, labelDeskColumnHeight: requested });
+        // Fabric can clamp a short column to one glyph. Compare at the same
+        // precision as auto layout so that clamping cannot turn it off.
+        if (this.precisionCeil(this.height) !== this.precisionCeil(height)) {
+          this.labelDeskColumnHeight = this.height;
+          this.setPositionByOrigin(anchor, "center", opposite);
+          return true;
+        }
+      }
+      // Returning to the start, including a clamped no-op, preserves redo.
+      this.set({ left, top, labelDeskColumnHeight, labelDeskAutoHeight });
+      transform.actionPerformed = false;
+      this.canvas?.requestRenderAll();
+      return false;
+    });
   }
 
   protected textAlignAnchorX(): fabric.TOriginX {
@@ -107,7 +191,16 @@ export class TouchTextbox<
   }
 
   captureInputAnchor() {
-    return this.autoWidthAnchor();
+    if (!this.verticalText) return this.autoWidthAnchor();
+    // Fabric's native input pins the top of a horizontal line using textAlign.
+    // In a vertical column textAlign positions the glyphs inside the frame.
+    // Its authored origin already represents the selected vertical fixed point.
+    const { left, top } = this;
+    return () => {
+      this.set({ left, top });
+      this.setCoords();
+      if (this.hiddenTextarea) this.updateTextareaPosition();
+    };
   }
 
   private precisionCeil(value: number): number {
@@ -149,10 +242,10 @@ export class TouchTextbox<
     };
   }
 
-  // Auto width lays out only authored breaks. Bypass Textbox width wrapping so
+  // Automatic dimensions use authored breaks only. Bypass Textbox wrapping so
   // spaces, letter spacing and kerning cannot split a line.
   override _splitTextIntoLines(text: string) {
-    if (this.labelDeskAutoWidth === true && !this.verticalText) {
+    if (this.autoHeight || (this.labelDeskAutoWidth === true && !this.verticalText)) {
       return fabric.FabricText.prototype._splitTextIntoLines.call(this, text);
     }
     return super._splitTextIntoLines(text);
@@ -231,48 +324,6 @@ export class TouchTextbox<
     restore?.();
   }
 
-  /** Fit the column axis in paper dots, independently of the previous fit. */
-  fitColumnHeight(width: number, height: number) {
-    // Project the printable panel onto the text axes, then inscribe that
-    // rectangle back in the panel. At a quarter turn the axes simply swap.
-    const rotation = fabric.util.createRotateMatrix({ angle: this.angle });
-    const local = fabric.util.sizeAfterTransform(width, height, rotation);
-    const paper = fabric.util.sizeAfterTransform(local.x, local.y, rotation);
-    const frame = local.scalarMultiply(Math.min(width / paper.x, height / paper.y));
-    const fixed = this.strokeUniform ? this.strokeWidth : 0;
-    const scaled = this.strokeWidth - fixed;
-    const available = frame.scalarSubtract(fixed);
-    if (available.x <= 0 || available.y <= 0) return;
-    // Use the scale the document can actually store, including after
-    // reopening an auto-scaled frame. Round inwards at the paper edge.
-    const precision = 10 ** fabric.config.NUM_FRACTION_DIGITS;
-    const scaleTo = (factor: number) => {
-      const fit = (value: number) => Math.max(1, Math.floor(value * factor * precision + 1e-9)) / precision;
-      this.set({ scaleX: fit(this.scaleX), scaleY: fit(this.scaleY) });
-    };
-    scaleTo(1);
-    const setHeight = () => {
-      const target = new fabric.Point(available.x / this.scaleX, available.y / this.scaleY);
-      // Fabric measures skew before rotating the box. Reserve its extent
-      // here as well, so a stored skew cannot feed back into the next fit.
-      if (this.skewX || this.skewY) {
-        const size = fabric.util.sizeAfterTransform(target.x, target.y, fabric.util.calcDimensionsMatrix(this));
-        target.scalarMultiplyEquals(Math.min(available.x / size.x, available.y / size.y));
-      }
-      this.set("labelDeskColumnHeight", Math.max(1, target.y - scaled));
-      return target;
-    };
-    const target = setHeight();
-
-    // Wrapping may create more columns than the frame can hold. If we
-    // shrink the type, release the extra inline space in this same edit.
-    const factor = Math.min(target.x / (this.width + scaled), target.y / (this.height + scaled));
-    if (factor > 0 && factor < 1 - 1e-9) {
-      scaleTo(factor);
-      setHeight();
-    }
-  }
-
   // In Fabric's line model one wrapped line is one column. Keep the source
   // graphemes, style map and hard breaks intact. Only the inline axis changes.
   override initDimensions() {
@@ -283,6 +334,11 @@ export class TouchTextbox<
       this.width = this.labelDeskColumnHeight!;
       try {
         super.initDimensions();
+        if (this.autoHeight) {
+          // The vertical glyph advance is measured by _measureChar, including
+          // styled runs. calcTextWidth excludes trailing character spacing.
+          this.labelDeskColumnHeight = this.width = this.precisionCeil(this.calcTextWidth() || this.fontSize);
+        }
         [this.width, this.height] = [this.height, this.width];
         // A narrower substituted row can reuse the same minimum-size Fabric
         // cache with the old fractional origin, changing monochrome edge pixels.
@@ -449,7 +505,7 @@ export class TouchTextbox<
   }
 
   override updateFromTextArea() {
-    const restore = this.autoWidthAnchor();
+    const restore = this.captureInputAnchor();
     const oldStart = this.selectionStart;
     const wasTrailing = this.trailingCaret === oldStart;
     super.updateFromTextArea();
@@ -679,6 +735,11 @@ export class TouchTextbox<
     if (this.verticalText) Object.assign(file, {
       labelDeskColumnHeight: this.labelDeskColumnHeight, labelDeskHorizontalWidth: this.labelDeskHorizontalWidth,
     });
+    if (this.autoHeight) Object.assign(file, { labelDeskAutoHeight: true });
+    if (!this.verticalText && this.labelDeskSavedColumnHeight !== undefined) {
+      Object.assign(file, { labelDeskSavedColumnHeight: this.labelDeskSavedColumnHeight });
+    }
+    if (this.labelDeskOtherShrink) Object.assign(file, { labelDeskOtherShrink: true });
     if (this.labelDeskReverse === true) Object.assign(file, { labelDeskReverse: true });
     if (this.underline && this.labelDeskMinUnderline === true) Object.assign(file, { labelDeskMinUnderline: true });
     // Fabric reads style ranges in graphemes excluding line breaks, but its
@@ -784,14 +845,9 @@ export class TextboxExt<
   constructor(text: string, options?: Props) {
     super(text, { ...textboxExtDefaultValues, ...options } as Props);
 
-    if (this.labelDeskAutoWidth === true && !this.verticalText) this.fontAutoSize = false;
+    if (this.autoHeight || (this.labelDeskAutoWidth === true && !this.verticalText)) this.fontAutoSize = false;
     if (this.labelDeskSequence !== undefined) this.editable = false;
     if (!options?.direction) this.syncTextDirection();
-
-    this.setControlsVisibility({
-      mb: false,
-      mt: false,
-    });
   }
 
   /** Set text and reduce fontSize until text fits to the given width */
@@ -857,18 +913,19 @@ export class TextboxExt<
       Math.ceil(Math.max(targetWidth, targetHeight) * 2),
     );
 
+    const frame = !this.verticalText ? { width: contentWidth }
+      : this.autoHeight ? {} : { labelDeskColumnHeight: Math.max(1, targetHeight - this.strokeWidth) };
     const applySize = (fontSize: number) => {
-      this.set({
-        fontSize,
-        ...(this.verticalText ? { labelDeskColumnHeight: Math.max(1, targetHeight - this.strokeWidth) } : { width: contentWidth }),
-        scaleX: 1,
-        scaleY: 1,
-      });
+      this.set({ fontSize, ...frame, scaleX: 1, scaleY: 1 });
       this.setCoords();
     };
 
     const best = findLargestFittingFontSize((fontSize) => {
       applySize(fontSize);
+      if (this.autoHeight) {
+        const rect = this.getBoundingRect();
+        return rect.width <= maxWidth && rect.height <= maxHeight;
+      }
       return this.getScaledWidth() <= targetWidth + 0.01 && this.getScaledHeight() <= targetHeight + 0.01;
     }, MIN_FITTED_FONT_SIZE, maxFontSize);
 

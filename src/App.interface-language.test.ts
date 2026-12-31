@@ -1944,7 +1944,11 @@ describe("text properties panel interface language", () => {
     const box = await addText();
     const zh = propsPanelText.zh_cn.text;
     await pressPropsButton(zh.vertical);
-    expect(document.querySelector("#pp-auto-width")).toBeNull();
+    expect(document.querySelector("#pp-auto-width,#pp-af,#pp-column-height,#pp-fw2")).toBeNull();
+    expect(textLabel('label[for="pp-auto-height"]')).toBe(zh.autoHeight);
+    expect(textLabel('[for="pp-lineheight"]')).toBe("列距");
+    expect(propsButton(zh.state(zh.autoHeight, "on"))?.getAttribute("aria-pressed")).toBe("true");
+    await pressPropsButton(zh.state(zh.autoHeight, "on"));
     expect(textLabel('label[for="pp-af"]')).toBe(zh.autoFit);
     await pressPropsButton(zh.state(zh.autoFit, "off"));
     expect(box.fontAutoSize).toBe(true);
@@ -1952,8 +1956,8 @@ describe("text properties panel interface language", () => {
     expect(box.fontAutoSize).toBe(false);
     expect(document.querySelector("#pp-anchor")!.closest(".field")!.classList.contains("anchor-field")).toBe(true);
     expect(textLabel('[for="pp-column-height"]')).toBe(zh.columnHeight);
-    expect(zh.fitHeightHint).toMatch(/方向.*可用区域.*所在折幅/);
-    expect(propsButton(zh.fitHeightHint)?.title).toBe(zh.fitHeightHint);
+    expect(document.querySelector("#pp-fw2")).toBeNull();
+    expect(document.querySelector('[data-section="layout"]')!.textContent).not.toMatch(/换列高度|适应标签/);
     expect(propsButton(zh.fillVerticalHint)?.title).toBe(zh.fillVerticalHint);
     expect(propsButton(zh.alignAction(zh.anchors.top))).toBeTruthy();
     await changeLocale("en");
@@ -1961,8 +1965,8 @@ describe("text properties panel interface language", () => {
     expect(propsButton(en.vertical)?.getAttribute("aria-pressed")).toBe("true");
     expect(textLabel('label[for="pp-af"]')).toBe(en.autoFit);
     expect(propsButton(en.alignAction(en.anchors.bottom))).toBeTruthy();
-    expect(en.fitHeightHint).toMatch(/direction.*available.*panel/);
-    expect(propsButton(en.fitHeightHint)?.title).toBe(en.fitHeightHint);
+    expect(propsButton(en.state(en.autoHeight, "off"))?.getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector('[data-section="layout"]')!.textContent).not.toMatch(/Wrap height|Fit label/);
     expect(propsButton(en.fillVerticalHint)?.title).toBe(en.fillVerticalHint);
     expect(textLabel('[for="pp-lineheight"]')).toBe(en.columnSpacing);
     await pressPropsButton(en.vertical);
@@ -1972,6 +1976,41 @@ describe("text properties panel interface language", () => {
     expect(textLabel('[for="pp-auto-width"]')).toBe(en.autoWidth);
     expect(document.querySelector("#pp-auto-width")?.getAttribute("aria-pressed")).toBe("true");
     expect(box.text).toBe("Text");
+  });
+
+  it("reveals only the clipped part of the opened text paint group, leaving focus and other panels alone", async () => {
+    await mountApp();
+    const text = await addText();
+    const panel = document.querySelector<HTMLElement>(".props")!;
+    const section = panel.querySelector<HTMLDetailsElement>('[data-section="colors"]')!;
+    const title = section.querySelector("summary")!;
+    const fields = section.querySelector<HTMLElement>(".paints")!;
+    const original = text.toObject();
+    const mock = (el: HTMLElement, top: number, height: number) =>
+      vi.spyOn(el, "getBoundingClientRect").mockImplementation(() => boxRect({
+        left: 10, top: top - (el === panel ? 0 : panel.scrollTop), width: 260, height,
+      }));
+    mock(panel, 79, 633);
+    mock(title, 635, 41);
+    mock(fields, 676, 54.2);
+    const toggle = (open: boolean) => {
+      section.open = open;
+      section.dispatchEvent(new Event("toggle"));
+    };
+    title.focus();
+    panel.scrollTop = 0;
+    toggle(true);
+    expect(panel.scrollTop).toBe(19);
+    expect(document.activeElement).toBe(title);
+    panel.scrollTop = 2;
+    toggle(false);
+    expect(panel.scrollTop).toBe(2);
+    panel.scrollTop = 20; // bottom is visible, within the usual scroll padding
+    toggle(true);
+    expect(panel.scrollTop).toBe(20);
+    expect(document.activeElement).toBe(title);
+    expect(canvas.getActiveObject()).toBe(text);
+    expect(text.toObject()).toEqual(original);
   });
 
   it("folds text paints independently and keeps existing transparent and custom values", async () => {

@@ -474,6 +474,78 @@ describe("R14 fixed-screen selection controls", () => {
     }
   });
 
+  it.each([
+    { side: "mb", angle: 0, originY: "bottom" },
+    { side: "mt", angle: 30, originY: "top" },
+    { side: "mb", angle: 90, originY: "center" },
+    { side: "mt", angle: -90, originY: "bottom" },
+  ] as const)("reflows vertical text at $side, keeping the opposite midpoint at $angle degrees", ({
+    side, angle, originY,
+  }) => {
+    const canvas = makeCanvas();
+    const box = new TextboxExt("财务部档案", { fontSize: 20, originX: "center", originY, angle,
+      scaleX: 1.3, scaleY: 1.5, labelDeskAutoWidth: true, strokeWidth: 1 });
+    box.setVerticalText(true);
+    box.setPositionByOrigin(new fabric.Point(200, 150), "center", "center");
+    canvas.add(box);
+    canvas.setActiveObject(box);
+    canvas.virtualZoom(2);
+    placeCanvasOnScreenAtZoom(canvas);
+    box.setCoords();
+    const modified = vi.fn();
+    canvas.on("object:modified", modified);
+    const radians = fabric.util.degreesToRadians(angle);
+    const opposite = side === "mt" ? "mb" : "mt";
+    const anchor = box.oCoords[opposite];
+    const handle = box.oCoords[side];
+    expect(box.isControlVisible(side)).toBe(true);
+    expect(box.isControlVisible("ml")).toBe(false);
+    expect(box.isControlVisible("mr")).toBe(false);
+    expect(box.findControl(handle)?.key).toBe(side);
+    expect(box.findControl(box.oCoords.mtr)?.key).toBe("mtr");
+    const from = clientPointForViewport(canvas, handle);
+    const step = (x: number, y: number) => clientPointForViewport(canvas,
+      handle.add(new fabric.Point(x, y).rotate(radians)));
+    const before = box.toObject();
+    dragAt(canvas, from, step(8, 0));
+    expect(box.toObject()).toEqual(before);
+    expect(modified).not.toHaveBeenCalled();
+    dragAt(canvas, from, step(5, side === "mt" ? 54 : -54));
+    expect(modified).toHaveBeenCalledTimes(1);
+    expect(box.autoHeight).toBe(false);
+    expect(box.height).toBeCloseTo(64, 6);
+    expect(box.textLines).toEqual(["财务部", "档案"]);
+    expect(box.oCoords[opposite].distanceFrom(anchor)).toBeCloseTo(0, 6);
+    expect(box).toMatchObject({ angle, originY, fontSize: 20, scaleX: 1.3, scaleY: 1.5 });
+    const current = box.oCoords[side];
+    dragAt(canvas, clientPointForViewport(canvas, current), clientPointForViewport(canvas, handle));
+    expect(box.autoHeight).toBe(false);
+    expect(box.height).toBeCloseTo(100, 6);
+    expect(modified).toHaveBeenCalledTimes(2);
+    expect(box.oCoords[opposite].distanceFrom(anchor)).toBeCloseTo(0, 6);
+    box.set("lockScalingY", true);
+    expect(box.isControlVisible(side)).toBe(false);
+    box.set({ lockScalingY: false, editable: false });
+    expect(box.isControlVisible(side)).toBe(false);
+  });
+
+  it("keeps automatic height when a fractional single glyph already fills the shortest column", () => {
+    const canvas = makeCanvas();
+    const box = new TextboxExt("字", { fontSize: 12 * 25.4 * 8 / 72, left: 150, top: 140 });
+    box.setVerticalText(true);
+    canvas.add(box);
+    canvas.setActiveObject(box);
+    placeCanvasOnScreen(canvas);
+    box.setCoords();
+    const before = box.toObject();
+    const modified = vi.fn();
+    canvas.on("object:modified", modified);
+    const at = clientPointForViewport(canvas, box.oCoords.mb);
+    dragAt(canvas, at, { ...at, clientY: at.clientY - 9 });
+    expect(box.toObject()).toEqual(before);
+    expect(modified).not.toHaveBeenCalled();
+  });
+
   it("keeps each object type's existing controls, limits and serialized geometry", async () => {
     expect(ROTATION_SNAP_ANGLE).toBe(90);
     expect(ROTATION_SNAP_THRESHOLD).toBeLessThan(ROTATION_SNAP_TOLERANCE);
@@ -483,7 +555,9 @@ describe("R14 fixed-screen selection controls", () => {
     expect({ ml: text.isControlVisible("ml"), mr: text.isControlVisible("mr"),
       mt: text.isControlVisible("mt"), mb: text.isControlVisible("mb"), mtr: text.isControlVisible("mtr") })
       .toEqual({ ml: true, mr: true, mt: false, mb: false, mtr: true });
-    text.setVerticalText(true, 100);
+    text.setVerticalText(true);
+    expect(text.isControlVisible("mt")).toBe(true);
+    expect(text.isControlVisible("mb")).toBe(true);
     expect(text.isControlVisible("ml")).toBe(false);
     expect(text.isControlVisible("mr")).toBe(false);
     expect(text.isControlVisible("mtr")).toBe(true);
