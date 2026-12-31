@@ -11,6 +11,8 @@
 
 <p align="center">在电脑浏览器里设计标签，预览黑白打印效果，通过 USB 串口或蓝牙直连精臣打印机。<br>支持在本机或内网部署，无需注册账号。</p>
 
+<p align="center"><strong><a href="https://keslinn.github.io/NiimDesk/">在线体验&nbsp;&#x2197;&#xFE0E;</a></strong></p>
+
 <p align="center">
   <img src="images/license.svg" alt="MIT License">
   <img src="images/preview.svg" alt="Development Preview">
@@ -61,6 +63,8 @@
 首次连接时，在浏览器弹出的设备列表中选择打印机并授权。如果某种连接方式不可用，可以尝试另一种。
 
 ## 快速开始
+
+[在线体验 NiimDesk](https://keslinn.github.io/NiimDesk/)，无需安装或注册。建议使用桌面版 **Chrome** 或 **Edge**。
 
 ### 从源码运行
 

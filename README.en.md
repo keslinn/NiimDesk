@@ -11,6 +11,8 @@
 
 <p align="center">Design and preview labels in your browser. Print directly to a NIIMBOT printer over USB serial or Bluetooth.<br>Run NiimDesk on your computer or local network. No account required.</p>
 
+<p align="center"><strong><a href="https://keslinn.github.io/NiimDesk/">Try it online&nbsp;&#x2197;&#xFE0E;</a></strong></p>
+
 <p align="center">
   <img src="images/license.svg" alt="MIT License">
   <img src="images/preview.svg" alt="Development Preview">
@@ -61,6 +63,8 @@ We recommend desktop **Chrome** or **Edge**. You can design and preview labels b
 When prompted, select the printer in the browser’s device picker and grant access. If one connection method is unavailable, try the other.
 
 ## Quick start
+
+[Try NiimDesk online](https://keslinn.github.io/NiimDesk/). No installation or account required. We recommend **Chrome** or **Edge** on desktop.
 
 ### Run from source
 
