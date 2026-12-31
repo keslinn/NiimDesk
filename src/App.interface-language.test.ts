@@ -1974,6 +1974,30 @@ describe("text properties panel interface language", () => {
     expect(box.text).toBe("Text");
   });
 
+  it("folds text paints independently and keeps existing transparent and custom values", async () => {
+    await mountApp();
+    const box = await addText();
+    const section = document.querySelector<HTMLDetailsElement>('[data-section="colors"]')!;
+    expect(section.open).toBe(false);
+    expect(section.previousElementSibling?.getAttribute("data-section")).toBe("layout");
+    expect(section.nextElementSibling?.getAttribute("data-section")).toBe("geometry");
+    expect(section.querySelector("summary")!.textContent.trim()).toBe("颜色与背景");
+    expect(document.querySelector('[data-i7-dialog="text"], .content-head .edit')).toBeNull();
+    const paints = (id: string) => [...section.querySelectorAll<HTMLOptionElement>(id + " option:not([disabled])")].map(o => o.value);
+    expect(paints("#pp-text-fill")).toEqual(["black", "white", "red"]);
+    expect(paints("#pp-text-backgroundColor")).toEqual(["black", "white", "red", "transparent"]);
+    box.set({ fill: "transparent", backgroundColor: "#123456" });
+    canvas.fire("object:modified", { target: box });
+    await settle();
+    section.querySelector("summary")!.click();
+    await changeLocale("en");
+    expect(section.querySelector("summary")!.textContent.trim()).toBe("Color and background");
+    expect(propsInput("#pp-text-fill").value).toBe("transparent");
+    expect(paints("#pp-text-fill")).toEqual(["black", "white", "red"]);
+    section.querySelector("summary")!.click();
+    expect(box.toObject()).toMatchObject({ fill: "transparent", backgroundColor: "#123456" });
+  });
+
   it("keeps each text palette through localized single and mixed style toggles", async () => {
     await mountApp();
     const first = await addText();

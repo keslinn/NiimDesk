@@ -62,8 +62,6 @@ export function dragDialog(title: HTMLElement) {
   title.addEventListener("dblclick", event => { if (mousePress && onTitleBackground(event)) reset(); }, { signal });
   window.addEventListener("blur", stop, { signal });
   window.addEventListener("resize", resize, { signal });
-  // Native text editing keeps its <dialog> mounted after close.
-  dialog.addEventListener("close", reset, { signal });
   const observer = new ResizeObserver(resize);
   observer.observe(dialog);
   return () => {

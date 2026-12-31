@@ -42,7 +42,7 @@ export type PaperSettingsText = {
 export type TextSettingsText = {
   direction: string; horizontal: string; layout: string; geometry: string;
   variables: string; missingColumn: (column: string) => string;
-  edit: string; content: string; cancel: string; apply: string;
+  colors: string; content: string;
   italic: string; underline: string; reverse: string;
   anchor: string; anchors: { top: string; center: string; bottom: string };
   anchorOptions: { top: string; center: string; bottom: string };
@@ -235,7 +235,7 @@ export const propsPanelText = {
     text: {
       direction: "文字方向", horizontal: "横排", layout: "排版与间距", geometry: "位置和尺寸",
       variables: "插入动态内容", missingColumn: column => `缺少数据字段「${column}」`,
-      bulk: "批量文字", edit: "编辑文字", content: "文字内容", cancel: "取消", apply: "应用",
+      bulk: "批量文字", colors: "颜色与背景", content: "文字内容",
       italic: "斜体", underline: "下划线", reverse: "反白",
       anchor: "垂直固定位置", anchors: { top: "顶部", center: "中部", bottom: "底部" },
       anchorOptions: {
@@ -411,7 +411,7 @@ export const propsPanelText = {
     text: {
       direction: "Text direction", horizontal: "Horizontal", layout: "Layout and spacing", geometry: "Position and size",
       variables: "Insert dynamic content", missingColumn: column => `Missing data field “${column}”`,
-      bulk: "Bulk text", edit: "Edit text", content: "Text content", cancel: "Cancel", apply: "Apply",
+      bulk: "Bulk text", colors: "Color and background", content: "Text content",
       italic: "Italic", underline: "Underline", reverse: "Reverse text",
       anchor: "Vertical fixed position", anchors: { top: "Top", center: "Middle", bottom: "Bottom" },
       anchorOptions: {

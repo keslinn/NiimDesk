@@ -1,31 +1,21 @@
 <script lang="ts">
-  import { wrapDialogTab } from "$/utils/device_focus";
-  import { dragDialog } from "$/utils/dialog_drag";
   import { onDestroy } from "svelte";
   import { InlineColumnHistory, textareaValue } from "$/utils/column_binding_history";
   import type { Textbox } from "fabric";
   import type { TextSettingsText } from "$/locale/props_panel";
 
-  let { object, value, labels, onOpenChange, trackDocumentInput, locked }: {
+  let { object, value, labels, trackDocumentInput, locked }: {
     object: Textbox;
     value: string;
     locked: boolean;
     trackDocumentInput?: (input: HTMLTextAreaElement) => () => void;
     labels: TextSettingsText;
-    onOpenChange?: (open: boolean) => void;
   } = $props();
 
-  let dialog: HTMLDialogElement;
-  let field: HTMLTextAreaElement;
-  let trigger: HTMLButtonElement;
-  let initial = "";
-  onDestroy(() => { finishPanel(); if (dialog?.open) onOpenChange?.(false); });
+  onDestroy(() => finishPanel());
   type Range = [number, number];
   type Edit = { before: Range; after: Range; value: string; kind: string; data: string | null };
-  let steps: Edit[] = [];
-  let before: Range = [0, 0];
-
-  // Use Fabric's input path for both editors so text runs, bindings, native
+  // Use Fabric's input path for the panel so text runs, bindings, native
   // undo and document history see the same ranges as on-canvas editing.
   function forward(input: HTMLTextAreaElement, step: Edit) {
     input.setSelectionRange(...step.before);
@@ -143,83 +133,20 @@
   function leavePanel(event: Event) {
     if (event.target !== panel) finishPanel();
   }
-
-  function open() {
-    finishPanel();
-    if (object.isEditing) object.exitEditing();
-    initial = object.text;
-    steps = [];
-    field.value = initial;
-    dialog.showModal();
-    field.focus();
-    field.select();
-    onOpenChange?.(true);
-  }
-
-  function apply() {
-    dialog.close();
-    if (!steps.length || object.text !== initial || object.canvas?.getActiveObject() !== object) return;
-    // Apply the draft as one normal Fabric editing session. Each input range
-    // matters for styled runs, repeated CSV fields and native Undo/Redo.
-    object.enterEditing();
-    try {
-      const input = object.hiddenTextarea;
-      if (!input) return;
-      for (const step of steps) {
-        forward(input, step);
-      }
-    } finally {
-      object.exitEditing();
-      object.canvas?.requestRenderAll();
-      trigger.focus();
-    }
-  }
-
-  function protectDraft(e: BeforeUnloadEvent) {
-    if (dialog?.open && steps.length) {
-      e.preventDefault();
-      e.returnValue = "";
-    }
-  }
 </script>
 
-<svelte:window onbeforeunload={protectDraft} onpointerdowncapture={leavePanel} onclickcapture={leavePanel} />
-<div class="content-head">
-  <label for="pp-content">{labels.content}</label>
-  <button class="edit" disabled={locked} bind:this={trigger} onclick={open}>{labels.edit}</button>
-</div>
+<svelte:window onpointerdowncapture={leavePanel} onclickcapture={leavePanel} />
+<label for="pp-content">{labels.content}</label>
 <textarea id="pp-content" bind:this={panel} {@attach trackDocumentInput} dir="auto" rows="2"
   disabled={locked} {value}
   onfocus={() => { if (!editing && object.isEditing) object.exitEditing(); }}
   onkeydown={e => { if (e.key === "Tab" && !e.isComposing) finishPanel(); }}
   onbeforeinput={() => { if (!syncingPanel) panelRange = [panel.selectionStart, panel.selectionEnd]; }}
   oninput={typeInPanel} onblur={finishPanel}></textarea>
-<dialog data-i7-dialog="text" bind:this={dialog} aria-labelledby="pp-edit-title"
-  onkeydown={event => wrapDialogTab(dialog, event)}
-  onclose={() => { steps = []; onOpenChange?.(false); }}>
-  <h3 id="pp-edit-title" data-dialog-handle {@attach dragDialog}><span>{labels.edit}</span></h3>
-  <textarea bind:this={field} dir="auto" aria-label={labels.content} rows="6"
-    onbeforeinput={() => { before = [field.selectionStart, field.selectionEnd]; }}
-    oninput={e => steps.push(editStep(field, before, e))}></textarea>
-  <div class="actions">
-    <button onclick={() => dialog.close()}>{labels.cancel}</button>
-    <button class="apply-text" onclick={apply}>{labels.apply}</button>
-  </div>
-</dialog>
 
 <style>
-  dialog { width: min(32rem, 88vw); max-height: calc(100dvh - 32px); overflow: auto; box-sizing: border-box; padding: 16px; color: var(--ink); background: var(--raised); border: 1.5px solid var(--ink); box-shadow: var(--shadow-lg); border-radius: 8px; }
-  dialog::backdrop { background: var(--i7-backdrop); }
-  h3 { display: flex; align-items: center; margin: -16px -16px 16px; font-size: 1rem; }
+  label { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 600; }
   textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
-  dialog textarea { padding: 10px; line-height: 1.55; border: 1px solid var(--line-2); }
-  dialog .actions { margin: 12px -16px -16px; padding: 12px 16px; background: var(--i7-footer); border-top: 1px solid var(--line); }
-  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
-  button { font: inherit; cursor: pointer; background: var(--paper); color: var(--ink); border: 1px solid var(--ink); border-radius: 4px; padding: 5px 10px; }
-  .content-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
-  label { font-size: 13px; font-weight: 600; }
-  .edit { font-size: 12px; padding: 3px 7px; border-color: var(--line-2); }
-  .edit:hover { background: var(--paper-2); }
   #pp-content {
     display: block;
     padding: 7px 8px;

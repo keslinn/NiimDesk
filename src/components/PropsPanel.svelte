@@ -67,8 +67,8 @@
     type ImageToneSettings,
   } from "$/utils/image_edit";
   import { CanvasUtils } from "$/utils/canvas_utils";
-  import TextEditDialog from "./TextEditDialog.svelte";
-  import LocalFontTools from "./LocalFontTools.svelte";
+  import TextContent from "./TextContent.svelte";
+  import FontPicker from "./FontPicker.svelte";
   import type { LocalFontCatalog } from "$/utils/local_fonts.svelte";
   import type { fontPickerText } from "$/locale/font_picker";
   import { fabricFontFamilyCss, literalFontFamily } from "$/utils/font_family";
@@ -265,7 +265,7 @@
       // History rebuilds the Fabric object, but a live select may still own
       // keyboard focus. Keep its scroll position and fit it below the sticky
       // header. Date details close on owner changes and return to the summary.
-      const choice = document.activeElement?.closest<HTMLSelectElement>("select[data-document-history]");
+      const choice = document.activeElement?.closest<HTMLElement>("select[data-document-history], .font-trigger");
       if (choice && isRenderedInPanel(choice) && !choice.closest("fieldset.calendar") &&
           previous && selection && CanvasUtils.historyLayerKey(previous) === CanvasUtils.historyLayerKey(selection)) {
         scrollIntoPanelView(choice);
@@ -1323,27 +1323,36 @@
   const commonValue = <T,>(values: T[]): T | undefined =>
     values.length > 0 && values.every((value) => value === values[0]) ? values[0] : undefined;
 
+  const textColors = shapeColors.filter(color => color !== "transparent");
   const familyChoices = $derived.by(() => {
-    const seen = new Set<string>();
-    return [...FONT_FAMILIES.map(font => ({ name: font.value, value: font.value, label: font.label === "Sans (default)" ? fontLabels.defaultSans : font.label })),
-      ...customFontFamilies.map(name => ({ name, label: name, value: name })),
-      ...localFonts.names.map(name => ({ name, label: name, value: literalFontFamily(name) }))]
-      .filter((font) => {
-        const key = font.value.toLocaleLowerCase();
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
+    const choices = new Map<string, { name: string; value: string; label: string }>();
+    for (const { value, label } of FONT_FAMILIES) {
+      choices.set(value.toLocaleLowerCase(), { name: value, value, label: label === "Sans (default)" ? fontLabels.defaultSans : label });
+    }
+    for (const name of customFontFamilies) {
+      const key = name.toLocaleLowerCase();
+      if (!choices.has(key)) choices.set(key, { name, label: name, value: name });
+    }
+    for (const name of localFonts.names) {
+      const value = literalFontFamily(name);
+      const key = value.toLocaleLowerCase();
+      // Keep the imported storage ID and label, but also match the local spelling.
+      const existing = choices.get(key);
+      if (existing) existing.name = name;
+      else choices.set(key, { name, label: name, value });
+    }
+    return [...choices.values()];
   });
   const fontOptions = (selected?: string) => {
+    if (!selected) return familyChoices;
+    const index = familyChoices.findIndex(font => font.value === selected);
+    const missing = isMissingFont(selected);
+    if (index >= 0 && !missing) return familyChoices;
     const options = [...familyChoices];
-    if (selected) {
-      const index = options.findIndex(font => font.value === selected);
-      const missing = isMissingFont(selected);
-      const option = { name: selected, value: selected, label: missing ? selected + " (" + fontLabels.missing + ")" : selected };
-      if (index === -1) options.unshift(option);
-      else if (missing) options[index] = option;
-    }
+    const option = familyChoices[index] ?? { name: selected, value: selected, label: selected };
+    const current = { ...option, missing };
+    if (index === -1) options.unshift(current);
+    else options[index] = current;
     return options;
   };
   const isMissingFont = (family?: string) =>
@@ -2871,16 +2880,9 @@
 
 {#snippet fontPicker(id: string, current: string | undefined, change: (family: string) => void)}
   <label for={id}>{fontLabels.font}</label>
-  <select data-document-history {id} class="v" value={current ?? ""} onchange={(event) => applyFamily(id, event.currentTarget.value, change)}>
-    {#if current === undefined}<option value="" disabled>{fontLabels.mixed}</option>{/if}
-    {#each fontOptions(current) as option (option.value)}
-      <option value={option.value}>{option.label}</option>
-    {/each}
-  </select>
-  {#key selection}
-    <LocalFontTools {id} catalog={localFonts} labels={fontLabels} options={familyChoices}
-      onApply={(family) => applyFamily(id, family, change)} />
-  {/key}
+  <FontPicker owner={selection} {id} {current} catalog={localFonts} labels={fontLabels} options={fontOptions(current)}
+    disabled={!selection || isObjectLocked(selection)}
+    onApply={(family) => applyFamily(id, family, change)} />
 {/snippet}
 
 {#snippet presetFeedback()}
@@ -3073,8 +3075,8 @@
           {#if standalone}
             {@render sequenceControls()}
           {:else}
-            <TextEditDialog object={selection} value={textProps.text} locked={isObjectLocked(selection)}
-              {trackDocumentInput} labels={labels.text} onOpenChange={onTextDialogChange} />
+            <TextContent object={selection} value={textProps.text} locked={isObjectLocked(selection)}
+              {trackDocumentInput} labels={labels.text} />
             {#if selection instanceof TextboxExt}
               {@render dynamicContent()}
             {/if}
@@ -3136,18 +3138,6 @@
               </div>
             {/if}
           {/if}
-          <div class="grid2 paints">
-            {#each ["fill", "backgroundColor"] as const as key}
-              <div class="field">
-                <label for={"pp-text-" + key}>{key === "fill" ? labels.text.foreground : labels.text.background}</label>
-                <select data-document-history id={"pp-text-" + key} class="v" value={textProps[key]} disabled={textProps.reverse}
-                  onchange={(e) => setObjProp(key, e.currentTarget.value)}>
-                  {#if !textProps[key]}<option value="" disabled>{labels.vector.customPaint}</option>{/if}
-                  {#each shapeColors as color}<option value={color}>{labels.vector.colors[color]}</option>{/each}
-                </select>
-              </div>
-            {/each}
-          </div>
         </div>
         <details class="sec fold" data-section="layout">
           <summary>{labels.text.layout}</summary>
@@ -3201,6 +3191,23 @@
               </button>
             </div>
           {/if}
+        </details>
+        <details class="sec fold" data-section="colors">
+          <summary>{labels.text.colors}</summary>
+          <div class="grid2 paints">
+            {#each ["fill", "backgroundColor"] as const as key}
+              <div class="field">
+                <label for={"pp-text-" + key}>{key === "fill" ? labels.text.foreground : labels.text.background}</label>
+                <select data-document-history id={"pp-text-" + key} class="v" value={textProps[key]} disabled={textProps.reverse}
+                  onchange={(e) => setObjProp(key, e.currentTarget.value)}>
+                  {#if key === "fill" && textProps.fill === "transparent"}
+                    <option value="transparent" disabled hidden>{labels.vector.colors.transparent}</option>
+                  {:else if !textProps[key]}<option value="" disabled>{labels.vector.customPaint}</option>{/if}
+                  {#each (key === "fill" ? textColors : shapeColors) as color}<option value={color}>{labels.vector.colors[color]}</option>{/each}
+                </select>
+              </div>
+            {/each}
+          </div>
         </details>
       {:else if selection instanceof fabric.FabricImage && imageState}
         {@const crop = imageState.crop}
@@ -4102,12 +4109,9 @@
   .paper-fold .hint, .preset-confirm p { overflow-wrap: anywhere; }
   .paper-fold > .hint { margin: 0 0 8px; }
   .sec.empty-hint { border: none; margin-top: 0; padding-block: 6px 10px; }
-  .p-head:focus-visible, .props :global(.font-tools summary:focus-visible) {
+  .p-head:focus-visible {
     outline: 2px solid var(--i7-focus); outline-offset: -2px;
   }
-  .props :global(.font-tools) { font-size: 12px; }
-  .props :global(.font-tools summary) { padding-block: 4px; }
-  .props :global(.content-head .edit) { min-height: 28px; }
   .props :global(#pp-content) { font-size: 13px; }
 
   .calendar {

@@ -10,12 +10,12 @@
   .table-confirm-cancel, .table-confirm-apply, .table-cell-apply,
   .pdf-pages-choose, .pdf-pages-insert, .pdf-pages-dialog .nav-button,
   .pdf-pages-dialog .selection-actions button, .pdf-page-step, .pdf-recover,
-  .fit-btn, .content-head .edit, .arrange button, .table-actions button,
+  .fit-btn, .arrange button, .table-actions button,
   .csv-parts button:not([aria-pressed]),
   .image-actions button:not([aria-pressed]),
   .save-preset, .reload-presets, .export-all, .import-presets,
   .apply-preset, .preset-action, .confirm-preset, .cancel-preset,
-  .refresh, .remove, .add-own, .font-tools button,
+  .refresh, .remove, .add-own, .font-tools .read,
   .card-actions button, .del, .dialog .tools button, .picker .pages button, .row-nav button, .columns button
 ) {
   --face: var(--i7-white);
@@ -37,7 +37,7 @@
   /* The rename dialog shares the replacement prompt's class, not its risk. */
   &:is(.btn-print, .quick-trigger, .quick, .btn.primary, .submit, .btn.save,
       .btn.done, .excel-use, [data-create-label], .rename-dialog .replace-danger,
-      .table-cell-apply, .table-confirm-apply, .pdf-pages-insert, .apply-text) {
+      .table-cell-apply, .table-confirm-apply, .pdf-pages-insert) {
     --face: var(--i7-primary);
     --label: var(--i7-white);
     --edge: var(--i7-accent);

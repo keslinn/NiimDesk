@@ -3671,7 +3671,7 @@
 
   const onKeydown = (e: KeyboardEvent) => {
     const target = e.target instanceof Element ? e.target : null;
-    const inField = Boolean(target?.closest("input, textarea, select, [contenteditable='true'], .font-tools"));
+    const inField = Boolean(target?.closest("input, textarea, select, [contenteditable='true'], .font-trigger, .font-tools"));
     // Buttons and links keep their native Enter/Space activation. Only the
     // canvas/background uses Space for panning.
     const inNativeControl = Boolean(target?.closest("button, summary, a[href], [role='button']"));
@@ -3784,7 +3784,8 @@
       if (editingText) return;
       if (inField) {
         const historyKey = !e.altKey && e.ctrlKey !== e.metaKey && (key === "z" || (e.ctrlKey && !e.shiftKey));
-        if (e.defaultPrevented || !historyKey || !isClosedDocumentSelect(target)) return;
+        const closedFont = target === document.activeElement && target?.matches('.font-trigger[aria-expanded="false"]');
+        if (e.defaultPrevented || !historyKey || !(closedFont || isClosedDocumentSelect(target))) return;
       }
       e.preventDefault();
       if (key === "y" || e.shiftKey) redo();
@@ -4572,7 +4573,7 @@
   /** Native clipboard events in a text field or an editing text object stay native. */
   const clipboardStaysNative = (event: ClipboardEvent): boolean => {
     const target = event.target instanceof Element ? event.target : null;
-    if (moreOpen || printerMenuOpen || target?.closest(".edit-menu, .quick-menu, .transport-switch, .rail [role=menu], input, textarea, select, [contenteditable='true'], .font-tools, .browser-warning, .save-failure")) {
+    if (moreOpen || printerMenuOpen || target?.closest(".edit-menu, .quick-menu, .transport-switch, .rail [role=menu], input, textarea, select, [contenteditable='true'], .font-trigger, .font-tools, .browser-warning, .save-failure")) {
       return true;
     }
     const active = canvas?.getActiveObject();

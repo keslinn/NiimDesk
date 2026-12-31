@@ -1567,10 +1567,8 @@ it("grows and tightens auto width from real input, size and font changes at the 
     expect(box.width).toBeCloseTo(text.length * larger * 0.5, 6);
     expect(box.getPositionByOrigin("left", "center").x).toBeCloseTo(originalAnchor.x, 6);
     expect(box.getPositionByOrigin("left", "center").y).toBeCloseTo(originalAnchor.y, 6);
-    const fontSelect = document.querySelector<HTMLSelectElement>("#pp-ff")!;
-    fontSelect.value = "Arial";
-    fontSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    await settle();
+    await click("#pp-ff");
+    await click('.font-tools [role=option][value="Arial"]');
     expect(box.fontFamily).toBe("Arial");
     expect(box.width).toBeCloseTo(text.length * larger * 0.75, 6);
     expect(box.getPositionByOrigin("left", "center").x).toBeCloseTo(originalAnchor.x, 6);
@@ -3269,26 +3267,30 @@ it.each(["remove a local font", "edit the canvas"])("protects a newer edit durin
 });
 
 describe("local font selection", () => {
-  const picker = () => document.querySelector<HTMLSelectElement>("#pp-ff, #pp-bulk-ff")!;
-  const values = () => Array.from(picker().options, option => option.value);
+  const picker = () => document.querySelector<HTMLButtonElement>("#pp-ff, #pp-bulk-ff")!;
+  const tools = ".font-tools";
+  const rows = () => [...document.querySelectorAll<HTMLButtonElement>(".font-tools [role=option]")];
+  const values = () => rows().map(option => option.value);
   const warn = () => {
     const fonts = fontsMenu();
     return fonts.classList.contains("warning") ? fonts.title : undefined;
   };
-  const tools = ".font-tools";
   async function expand() {
-    const details = document.querySelector<HTMLDetailsElement>(tools);
-    expect(details).toBeTruthy();
-    details!.open = true;
-    details!.dispatchEvent(new Event("toggle"));
+    if (!document.querySelector(tools)) picker().click();
     await settle();
   }
-  async function enterName(name: string, alternate = false) {
+  async function search(name: string) {
     const input = document.querySelector<HTMLInputElement>(tools + " input")!;
     input.value = name;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await settle();
-    await click(tools + (alternate ? ' button[value="alternate"]' : ' button[type="submit"]'));
+    return input;
+  }
+  async function enterName(name: string) {
+    await search(name);
+    expect(rows()).toHaveLength(1);
+    rows()[0].click();
+    await settle();
   }
   async function reopen() {
     await unmount(app);
@@ -3323,13 +3325,15 @@ describe("local font selection", () => {
       await vi.waitFor(() => expect(chip()).toContain(target.title));
       canvas.setActiveObject(canvas.item(0));
       await settle();
-      picker().value = picked.family;
-      picker().dispatchEvent(new Event("change", { bubbles: true }));
-      await settle();
+      // A source change now requires leaving the current row and returning (two edits).
+      await selectFamily("Arial");
+      await selectFamily(picked.family);
       expect(hasUnsavedChanges()).toBe(true);
       await userFonts.remove(original);
       await click(undo);
+      await click(undo);
       expect(hasUnsavedChanges()).toBe(false);
+      await click(redo);
       await click(redo);
       expect(hasUnsavedChanges()).toBe(true);
       await userFonts.add(original);
@@ -3347,19 +3351,23 @@ describe("local font selection", () => {
     const { readFileSync } = await import("node:fs");
     const { gzipSync } = await import("node:zlib");
     const bytes = readFileSync("node_modules/@fontsource/archivo/files/archivo-latin-400-normal.woff2");
-    const picked = { family: '"Audit Factory"', mimeType: "font/woff2" as const, gzippedDataB64: gzipSync(bytes).toString("base64") };
-    const fallback = { ...picked, family: "'Audit Factory'" };
+    const picked = { family: '"Audit, Factory"', mimeType: "font/woff2" as const, gzippedDataB64: gzipSync(bytes).toString("base64") };
+    const fallback = { ...picked, family: "'Audit, Factory'" };
     vi.stubGlobal("FontFace", class {
       constructor(public family: string) {}
       async load() { return this; }
     });
     Object.assign(document.fonts, { add() {}, delete() {} });
+    // The local row keeps the same CSS declaration selectable after removing the imported file.
+    vi.stubGlobal("queryLocalFonts", async () => [{ family: "Audit, Factory" }]);
     return { picked, fallback };
   }
 
   async function selectFamily(family: string) {
-    picker().value = family;
-    picker().dispatchEvent(new Event("change", { bubbles: true }));
+    await expand();
+    const row = rows().find(option => option.value === family);
+    expect(row, family).toBeDefined();
+    row!.click();
     await settle();
   }
 
@@ -3395,13 +3403,15 @@ describe("local font selection", () => {
         await syncUserFonts(get(userFonts));
         await settle();
         await expand();
-        await enterName(picked.family);
+        await click(".font-tools .read");
+        await selectFamily(picked.family);
         expect(exported()).toEqual([fallback]);
         expect(hasUnsavedChanges()).toBe(true);
         if (release === 1) {
           await userFonts.add(picked);
           await syncUserFonts(get(userFonts));
           await settle();
+          await selectFamily("Arial");
           await selectFamily(picked.family);
         }
       }
@@ -3435,7 +3445,8 @@ describe("local font selection", () => {
       await syncUserFonts(get(userFonts));
       await settle();
       await expand();
-      await enterName(picked.family);
+      await click(".font-tools .read");
+      await selectFamily(picked.family);
       expect(exported()).toEqual([fallback]);
 
       if (intermediate === "released font") {
@@ -3477,7 +3488,7 @@ describe("local font selection", () => {
     }
   });
 
-  it.each(["unsaved release", "font installed after release", "direct late release", "saved release", "direct return", "resaved return", "save A then return"])("protects the released font while both records are missing (%s)", async stage => {
+  it.each(["unsaved release", "font installed after release", "saved release", "resaved return", "save A then return"])("protects the released font while both records are missing (%s)", async stage => {
     const { userFonts } = await import("./stores");
     const { syncUserFonts } = await import("./utils/font_utils");
     try {
@@ -3487,18 +3498,20 @@ describe("local font selection", () => {
       await userFonts.remove(picked);
       await syncUserFonts([]);
       await settle();
-      const late = stage === "font installed after release" || stage === "direct late release";
-      if (stage !== "direct return" && stage !== "direct late release") await selectFamily("Arial");
+      const late = stage === "font installed after release";
+      await selectFamily("Arial");
       if (late) {
         await expand();
-        await enterName(picked.family);
+        await click(".font-tools .read");
+        await selectFamily(picked.family);
       }
       await userFonts.add(fallback);
       await syncUserFonts(get(userFonts));
       await settle();
       if (!late) {
         await expand();
-        await enterName(picked.family);
+        await click(".font-tools .read");
+        await selectFamily(picked.family);
       }
       expect(canvas.item(0).get("labelDeskFontSources")).toBeUndefined();
       expect(FileUtils.makeExportedLabel(canvas, target.label, false, true).fonts).toEqual([fallback]);
@@ -3512,18 +3525,18 @@ describe("local font selection", () => {
       if (stage === "save A then return") await saveToLibrary();
       await userFonts.remove(fallback);
       await settle();
-      if (stage === "direct return" || stage === "resaved return" || stage === "save A then return") {
+      if (stage === "resaved return" || stage === "save A then return") {
         await userFonts.add(picked);
         await syncUserFonts(get(userFonts));
         await settle();
-        if (stage === "resaved return") await selectFamily("Arial");
+        await selectFamily("Arial");
         await selectFamily(picked.family);
         expect(canvas.item(0).get("labelDeskFontSources")).toEqual([picked.family, picked.family]);
         expect(hasUnsavedChanges()).toBe(stage === "save A then return");
         await saveToLibrary();
         await userFonts.remove(picked);
         await click(undo);
-        if (stage === "resaved return") await click(undo);
+        await click(undo);
       }
       if (stage === "saved release") {
         await click(redo);
@@ -3705,7 +3718,8 @@ describe("local font selection", () => {
     await syncUserFonts(get(userFonts));
     await settle();
     await expand();
-    await enterName(picked.family);
+    await click(".font-tools .read");
+    await selectFamily(picked.family);
     expect(canvas.item(0).get("fontFamily")).toBe(picked.family);
     expect(canvas.item(0).get("labelDeskFontSources")).toBeUndefined();
     expect(hasUnsavedChanges()).toBe(false);
@@ -3725,12 +3739,14 @@ describe("local font selection", () => {
         await userFonts.add(picked);
         await syncUserFonts(get(userFonts));
         await settle();
+        await selectFamily("Arial");
         await selectFamily(picked.family);
         expect(canvas.item(0).get("labelDeskFontSources")).toEqual([picked.family, picked.family]);
         expect(hasUnsavedChanges()).toBe(true);
         return;
       }
       if (stage !== "implicit") {
+        await selectFamily("Arial");
         await selectFamily(picked.family);
         expect(hasUnsavedChanges()).toBe(true);
       }
@@ -3741,6 +3757,7 @@ describe("local font selection", () => {
       if (stage === "unsaved release") {
         await syncUserFonts(get(userFonts));
         await settle();
+        await selectFamily("Arial");
         await selectFamily(picked.family);
         expect(canvas.item(0).get("labelDeskFontSources")).toEqual([picked.family, picked.family]);
         expect(hasUnsavedChanges()).toBe(true);
@@ -3789,9 +3806,8 @@ describe("local font selection", () => {
       expect(exported().fonts).toEqual([fallback]);
       canvas.setActiveObject(canvas.item(0));
       await settle();
-      picker().value = picked.family;
-      picker().dispatchEvent(new Event("change", { bubbles: true }));
-      await settle();
+      await selectFamily("Arial");
+      await selectFamily(picked.family);
       expect(exported().fonts).toEqual([picked]);
       expect(hasUnsavedChanges()).toBe(true);
       // With only B installed, trying another family and returning to B must
@@ -3818,9 +3834,11 @@ describe("local font selection", () => {
       expect(document.querySelector(discard)).toBeTruthy();
       await pressEditorButton("Keep editing");
       await click(undo);
+      await click(undo);
       expect(exported().fonts ?? []).toEqual([]);
       // The intermediate library save contains A; the unembedded draft contains neither font.
       expect(hasUnsavedChanges()).toBe(saveFallback);
+      await click(redo);
       await click(redo);
       expect(hasUnsavedChanges()).toBe(true);
       await userFonts.add(fallback);
@@ -3828,6 +3846,7 @@ describe("local font selection", () => {
       expect(exported().fonts).toEqual([picked]);
       await saveWithFont();
       expect(hasUnsavedChanges()).toBe(false);
+      await click(undo);
       await click(undo);
       expect(exported().fonts).toEqual([fallback]);
       expect(hasUnsavedChanges()).toBe(true);
@@ -3844,6 +3863,7 @@ describe("local font selection", () => {
       expect(types()).toEqual(["textbox"]);
       await userFonts.add(picked);
       await click(redo);
+      await click(redo);
       expect(exported().fonts).toEqual([picked]);
       expect(hasUnsavedChanges()).toBe(false);
     } finally {
@@ -3854,8 +3874,8 @@ describe("local font selection", () => {
   });
 
   it.each([
-    { both: false, embed: false, trial: false },
-    { both: false, embed: true, trial: false },
+    { both: false, embed: false, trial: true },
+    { both: false, embed: true, trial: true },
     { both: true, embed: false, trial: true },
     { both: true, embed: true, trial: false },
   ])("compares a repeated choice to the actual saved file (both=$both embed=$embed trial=$trial)", async ({ both, embed, trial }) => {
@@ -3863,6 +3883,7 @@ describe("local font selection", () => {
     const { syncUserFonts } = await import("./utils/font_utils");
     try {
       const { picked, fallback } = await openImplicitFontWithAliases();
+      await selectFamily("Arial");
       await selectFamily(picked.family);
       await tryArialAndRelease(picked);
       await userFonts.remove(fallback);
@@ -3886,9 +3907,14 @@ describe("local font selection", () => {
       await click(undo);
       canvas.setActiveObject(canvas.item(0));
       await settle();
+      const draft = () => FileUtils.makeExportedLabel(canvas, target.label, false);
+      const before = draft();
+      await selectFamily(picked.family);
+      expect(draft()).toEqual(before);
+      expect(hasUnsavedChanges()).toBe(false);
+      expect(button(redo).disabled).toBe(false);
       if (trial) await selectFamily("Arial");
       await selectFamily(picked.family);
-      const draft = () => FileUtils.makeExportedLabel(canvas, target.label, false);
       expect(draft().canvas.objects[0]).toHaveProperty("labelDeskFontSources", hint);
       expect(FileUtils.makeExportedLabel(canvas, target.label, false, true).fonts).toEqual([picked]);
       expect(button(redo).disabled).toBe(!alreadyPinned);
@@ -3902,8 +3928,10 @@ describe("local font selection", () => {
         await userFonts.remove(picked);
         await syncUserFonts(get(userFonts));
         await settle();
+        await selectFamily("Arial");
         await expand();
-        await enterName(picked.family);
+        await click(".font-tools .read");
+        await selectFamily(picked.family);
         expect(Reflect.get(draft().canvas.objects[0], "labelDeskFontSources")).toBeUndefined();
       } else if (trial) {
         await click(undo);
@@ -3953,24 +3981,25 @@ describe("local font selection", () => {
   });
 
   it.each([
-    ["Review\\Press", '"Review\\\\Press"', false],
-    ["Review\\,Press", '"Review\\\\,Press"', true],
-  ] as const)("renders the literal family %s and clears its warning on confirmation", async (name, declaration, alternate) => {
+    ["Review\\Press", '"Review\\\\Press"'],
+    ["Review\\,Press", '"Review\\\\,Press"'],
+  ] as const)("renders the literal family %s and clears its warning on confirmation", async (name, declaration) => {
     const pending = gate();
     vi.stubGlobal("queryLocalFonts", vi.fn(async () => {
       await pending.pending;
       return [{ family: name }];
     }));
     const load = vi.spyOn(document.fonts, "load");
-    canvas.setActiveObject(canvas.item(0));
+    localStorage.setItem("font_cache", JSON.stringify([name]));
+    await reopen();
     await settle();
     await expand();
-    await enterName(name, alternate);
+    await enterName(name);
     expect(load).toHaveBeenCalledWith("16px " + declaration, expect.any(String));
     expect((canvas.item(0) as IText).fontFamily).toBe(declaration);
     expect(warn()).toContain(fontsMissingText(1));
     await expand();
-    await click(tools + ' button[type="button"]');
+    await click(tools + " .read");
     expect(warn()).toContain(fontsMissingText(1));
     pending.release();
     await vi.waitFor(() => expect(warn()).toBeUndefined());
@@ -3980,91 +4009,36 @@ describe("local font selection", () => {
     await click(redo);
     expect((canvas.item(0) as IText).fontFamily).toBe(declaration);
     expect(warn()).toBeUndefined();
-    // Knowing the literal family must not suppress an explicit CSS reading.
-    await expand();
-    await enterName(name, true);
-    expect((canvas.item(0) as IText).fontFamily).toBe(name);
-    expect(warn()).toContain(fontsMissingText(1));
   });
 
-  it("keeps the focused literal action when a pending lookup finds the typed name", async () => {
-    const name = "Review\\,Press";
-    const pending = gate();
-    vi.stubGlobal("queryLocalFonts", async () => {
-      await pending.pending;
-      return [{ family: name }];
-    });
-    canvas.setActiveObject(canvas.item(0));
-    await settle();
-    await expand();
-    await click(tools + ' button[type="button"]');
-    const input = document.querySelector<HTMLInputElement>(tools + " input")!;
-    input.value = name;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    await settle();
-    const literal = button(tools + ' button[value="alternate"]');
-    literal.focus();
-    expect(literal.textContent).toContain("按字体原名应用");
-    pending.release();
-    await vi.waitFor(() => expect(values()).toContain('"Review\\\\,Press"'));
-    expect(document.activeElement).toBe(literal);
-    expect(literal.textContent).toContain("按字体原名应用");
-    literal.click();
-    await settle();
-    expect((canvas.item(0) as IText).fontFamily).toBe('"Review\\\\,Press"');
-    expect(warn()).toBeUndefined();
-  });
-
-  it.each([
-    { initial: false, result: "add", focused: undefined, expected: '"serif"', missing: false },
-    { initial: false, result: "add with stored declaration", focused: undefined, expected: '"serif"', missing: false },
-    { initial: true, result: "remove", focused: undefined, expected: "serif", missing: false },
-    { initial: false, result: "add", focused: "css", expected: "serif", missing: false },
-    { initial: true, result: "remove", focused: "name", expected: '"serif"', missing: true },
-    { initial: true, result: "denied", focused: "css", expected: "serif", missing: false },
-  ])("submits the current font choice after $result (focused: $focused)", async ({ initial, result, focused, expected, missing }) => {
-    const adding = result.startsWith("add");
+  it.each(["add", "empty", "denied", "failed"])("updates a filtered list without applying a pending lookup (%s)", async result => {
     const pending = gate();
     vi.stubGlobal("queryLocalFonts", async () => {
       await pending.pending;
       if (result === "denied") throw new DOMException("denied", "NotAllowedError");
-      return adding ? [{ family: "serif" }] : [];
+      if (result === "failed") throw new Error("unavailable");
+      return result === "add" ? [{ family: "serif" }] : [];
     });
     localStorage.setItem("locale", "en");
-    localStorage.setItem("font_cache", JSON.stringify(initial ? ["serif"] : []));
-    if (result === "add with stored declaration") {
-      const { readFileSync } = await import("node:fs");
-      const { gzipSync } = await import("node:zlib");
-      const bytes = readFileSync("node_modules/@fontsource/archivo/files/archivo-latin-400-normal.woff2");
-      localStorage.setItem("user_fonts", JSON.stringify([{ family: "serif", mimeType: "font/woff2", gzippedDataB64: gzipSync(bytes).toString("base64") }]));
-    }
     await reopen();
+    const original = picker().value;
     await expand();
-    await click(tools + ' button[type="button"]');
-    const input = document.querySelector<HTMLInputElement>(tools + " input")!;
-    input.focus();
-    input.value = "serif";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    await settle();
-    const actions = () => Array.from(input.form!.querySelectorAll<HTMLButtonElement>('button[type="submit"]'));
-    const label = focused === "css" ? "Use CSS font declaration" : "Use literal name";
-    const chosen = focused ? actions().find(action => action.textContent.trim() === label) : undefined;
-    if (focused) {
-      expect(chosen).toBeDefined();
-      chosen!.focus();
-    }
+    await click(".font-tools .read");
+    const input = await search("serif");
+    expect(values()).toEqual([]);
     pending.release();
-    const status = adding ? "updated" : result === "remove" ? "No local fonts" : "denied";
-    await vi.waitFor(() => expect(document.querySelector(tools + ' [role="status"]')?.textContent).toContain(status));
-    expect(input.value).toBe("serif");
-    expect(document.activeElement).toBe(chosen ?? input);
-    if (chosen) expect(chosen.textContent.trim()).toBe(label);
-    const load = vi.spyOn(document.fonts, "load");
-    (chosen ?? actions()[0]).click();
-    await settle();
-    expect((canvas.item(0) as IText).fontFamily).toBe(expected);
-    expect(load).toHaveBeenCalledWith("16px " + expected, expect.any(String));
-    expect(Boolean(warn())).toBe(missing);
+    const status = { add: "updated", empty: "No local", denied: "denied", failed: "Could not" }[result];
+    await vi.waitFor(() => expect(document.querySelector(".font-tools [role=status]")?.textContent).toContain(status));
+    expect(document.activeElement).toBe(input);
+    expect(picker().value).toBe(original);
+    expect(values()).toEqual(result === "add" ? ['"serif"'] : []);
+    if (result === "add") {
+      const load = vi.spyOn(document.fonts, "load");
+      await enterName("serif");
+      expect(picker().value).toBe('"serif"');
+      expect(load).toHaveBeenCalledWith('16px "serif"', expect.any(String));
+      expect(warn()).toBeUndefined();
+    }
   });
 
   it.each([
@@ -4095,34 +4069,20 @@ describe("local font selection", () => {
       await reopen();
       await syncUserFonts([font]);
       await expand();
-      await click(tools + ' button[type="button"]');
-      const input = document.querySelector<HTMLInputElement>(tools + " input")!;
-      input.focus();
-      input.value = name;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      await settle();
-      const named = removed ? Array.from(input.form!.querySelectorAll("button"))
-        .find(action => action.textContent.trim() === "按字体原名应用") : undefined;
-      if (removed) {
-        expect(named).toBeDefined();
-        named!.focus();
-      }
+      await click(tools + " .read");
+      const input = await search(removed ? stored : name);
       pending.release();
       await vi.waitFor(() => expect(document.querySelector(tools + ' [role="status"]')?.textContent).toContain(removed ? "未读到" : "已更新"));
       const load = vi.spyOn(document.fonts, "load");
-      const suggestions = Array.from(input.list!.options, option => option.value);
       expect(values().filter(value => value.toLowerCase() === stored.toLowerCase())).toEqual([stored]);
-      expect(document.activeElement).toBe(named ?? input);
-      if (named) expect(named.textContent.trim()).toBe("按字体原名应用");
-      (named ?? button(tools + ' button[type="submit"]')).click();
+      expect(document.activeElement).toBe(input);
+      await selectFamily(stored);
       await settle();
       expect((canvas.item(0) as IText).fontFamily).toBe(stored);
       expect(picker().value).toBe(stored);
       expect(load).toHaveBeenCalledWith("16px " + stored, expect.any(String));
       expect(document.querySelector(".font-warning")).toBeNull();
       expect(FileUtils.makeExportedLabel(canvas, target.label, false, true).fonts).toEqual([font]);
-      expect(suggestions).toContain(stored);
-      expect(suggestions.includes(name)).toBe(!removed);
     } finally {
       localStorage.removeItem("user_fonts");
       userFonts.refresh();
@@ -4139,13 +4099,11 @@ describe("local font selection", () => {
     await settle();
     await expand();
     expect(read).not.toHaveBeenCalled();
-    await click(tools + ' button[type="button"]');
+    await click(tools + " .read");
     expect(values().filter(value => value === declaration)).toHaveLength(1);
     expect(read).toHaveBeenCalledTimes(1);
     const original = picker().value;
-    picker().value = declaration;
-    picker().dispatchEvent(new Event("change", { bubbles: true }));
-    await settle();
+    await selectFamily(declaration);
     expect((canvas.item(0) as IText).fontFamily).toBe(declaration);
     expect(warn()).toBeUndefined();
     expect(FileUtils.makeExportedLabel(canvas, target.label, false, true).fonts).toBeUndefined();
@@ -4163,36 +4121,56 @@ describe("local font selection", () => {
     canvas.setActiveObject(canvas.item(0));
     await settle();
     expect(picker().value).toBe(declaration);
+    await expand();
     expect(values()).toContain("Other");
     expect(warn()).toContain(fontsMissingText(1));
     await expand();
     expect(read).toHaveBeenCalledTimes(1);
     expect(document.querySelector(tools + ' [role="status"]')?.textContent).toContain("上次");
-    await click(tools + ' button[type="button"]');
+    await click(tools + " .read");
     expect(warn()).toBeUndefined();
     expect(localStorage.getItem(key)).toBe(saved);
     expect(hasUnsavedChanges()).toBe(false);
   });
 
-  it("preserves explicit declarations and lets an unknown backslash name be read either way", async () => {
-    canvas.setActiveObject(canvas.item(0));
+  it("only commits a matching row, resets search, and leaves composition and cancellation alone", async () => {
+    localStorage.setItem("font_cache", JSON.stringify(["黑体 A", "黑体 B"]));
+    await reopen();
+    const original = picker().value;
+    await expand();
+    expect(document.querySelector(".font-tools form, .font-tools datalist")).toBeNull();
+    const all = values();
+    const input = await search('"Manual face", Arial');
+    const press = async (key: string, isComposing = false) => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, isComposing, bubbles: true, cancelable: true }));
+      await settle();
+    };
+    expect(values()).toEqual([]);
+    await press("Enter");
+    expect(picker().value).toBe(original);
+    await search("黑");
+    expect(values()).toEqual(["黑体 A", "黑体 B"]);
+    expect(rows()[0].querySelector(".sample")?.textContent).toBe("Aa 123");
+    await press("Enter", true);
+    expect(picker().value).toBe(original);
+    await press("ArrowDown");
+    await press("Enter");
+    expect(picker().value).toBe("黑体 B");
+    expect(document.activeElement).toBe(picker());
+    picker().dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
     await settle();
-    for (const [input, alternate, expected] of [
-      ['"Review\\\\Press"', false, '"Review\\\\Press"'],
-      ['Review\\20 Press, serif', false, 'Review\\20 Press, serif'],
-      ['Review\\,Press', false, 'Review\\,Press'],
-      ['Review\\,Press, "Foundry, Inc.", serif', false, 'Review\\,Press, "Foundry, Inc.", serif'],
-      ['Review\\\\,Press', true, '"Review\\\\\\\\,Press"'],
-      ['Review\\\\Press', false, 'Review\\\\Press'],
-      ['Review\\20 Press', false, 'Review\\20 Press'],
-      ['Review\\20 Press', true, '"Review\\\\20 Press"'],
-      ['Review\\Press', true, 'Review\\Press'],
-      ['A"B\\C', false, '"A\\"B\\\\C"'],
-    ] as const) {
-      await expand();
-      await enterName(input, alternate);
-      expect((canvas.item(0) as IText).fontFamily).toBe(expected);
-    }
+    expect(canvas.item(0).get("fontFamily")).toBe("黑体 B");
+    await expand();
+    expect(values()).toEqual(all);
+    expect(document.querySelector<HTMLInputElement>(".font-tools input")!.value).toBe("");
+    expect(rows().find(row => row.getAttribute("aria-selected") === "true")?.value).toBe("黑体 B");
+    await search("Arial");
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle();
+    expect(picker().value).toBe("黑体 B");
+    expect(document.querySelector(tools)).toBeNull();
+    await click(undo);
+    expect(canvas.item(0).get("fontFamily")).toBe(original);
   });
 
   it("keeps lookup independent of selection and applies a local family to mixed text in one edit", async () => {
@@ -4207,7 +4185,7 @@ describe("local font selection", () => {
     canvas.setActiveObject(first);
     await settle();
     await expand();
-    await click(tools + ' button[type="button"]');
+    await click(tools + " .read");
     await click('[data-tool="text"]');
     const second = canvas.getActiveObject() as TextboxExt;
     second.set("fontFamily", "Arial");
@@ -4215,6 +4193,7 @@ describe("local font selection", () => {
     canvas.setActiveObject(new ActiveSelection([first, second], { canvas }));
     await settle();
     const previous = [first.fontFamily, second.fontFamily];
+    await expand();
     pending.release();
     await vi.waitFor(() => expect(values()).toContain("Workshop"));
     expect(picker().value).toBe("");
@@ -4225,7 +4204,7 @@ describe("local font selection", () => {
     expect([first.fontFamily, second.fontFamily]).toEqual(["Workshop", "Workshop"]);
     expect(warn()).toBeUndefined();
     await expand();
-    await click(tools + ' button[type="button"]');
+    await click(tools + " .read");
     expect(warn()).toContain(fontsMissingText(1));
     expect(values()).toContain("Workshop");
     await click(undo);
@@ -4233,7 +4212,7 @@ describe("local font selection", () => {
     expect((canvas.getObjects().at(-1) as TextboxExt).fontFamily).toBe(previous[1]);
   });
 
-  it.each(["denied", "unsupported"])("keeps manual and built-in selection usable when %s", async mode => {
+  it.each(["denied", "unsupported"])("keeps cached and built-in selection usable when %s", async mode => {
     const read = vi.fn().mockRejectedValue(new DOMException("not allowed", "NotAllowedError"));
     vi.stubGlobal("queryLocalFonts", mode === "denied" ? read : undefined);
     localStorage.setItem("locale", "en");
@@ -4241,15 +4220,14 @@ describe("local font selection", () => {
     await reopen();
     await expand();
     if (mode === "denied") {
-      await click(tools + ' button[type="button"]');
+      await click(tools + " .read");
       expect(read).toHaveBeenCalledTimes(1);
     }
     expect(document.querySelector(tools + ' [role="status"]')?.textContent).toMatch(/denied|cannot list/);
     expect(values()).toContain("Arial");
-    expect(document.querySelector(tools + ' datalist option[value="Cached face"]')).toBeTruthy();
-    const manual = mode === "denied" ? "O'Brien Sans" : '"Manual face", Arial';
-    const expected = mode === "denied" ? '"O\'Brien Sans"' : manual;
-    await enterName(manual);
+    const expected = "Cached face";
+    expect(values()).toContain(expected);
+    await enterName(expected);
     expect((canvas.item(0) as IText).fontFamily).toBe(expected);
     expect(warn()).toContain(fontsMissingText(1));
     expect(hasUnsavedChanges()).toBe(true);
@@ -4274,7 +4252,7 @@ it("tracks quoted and fallback font references in the toolbar, font list and tex
   const box = canvas.getObjects()[0] as TextboxExt;
   canvas.setActiveObject(box);
   const launcher = fontsMenu();
-  const field = () => document.querySelector<HTMLSelectElement>("#pp-ff")!;
+  const field = () => document.querySelector<HTMLButtonElement>("#pp-ff")!;
   const font = { family: "Target font", mimeType: "font/woff2" as const, gzippedDataB64: gzipSync(bytes).toString("base64") };
   let rejectLoad = true;
   vi.stubGlobal("FontFace", class {
@@ -14532,6 +14510,17 @@ it("switches a barcode caption between top and bottom without changing its code 
   window.dispatchEvent(new StorageEvent("storage", { key: "locale", newValue: "zh_cn" }));
   await settle();
 
+  const originalFont = barcode().fontFamily;
+  await click("#pp-bfont");
+  await click('.font-tools [value="Georgia"]');
+  expect(barcode().fontFamily).toBe("Georgia");
+  expect(value()).toEqual(original);
+  await click(undo);
+  expect(barcode().fontFamily).toBe(originalFont);
+  await click(redo);
+  expect(barcode().fontFamily).toBe("Georgia");
+  expect(value()).toEqual(original);
+
   // Library and exported JSON round trips keep the side and the code value.
   await saveAndViewLibrary("Top caption");
   await vi.waitFor(() => expect(document.querySelectorAll(".dialog .card")).toHaveLength(1));
@@ -14541,7 +14530,7 @@ it("switches a barcode caption between top and bottom without changing its code 
   const bytes = await (download.mock.lastCall![0] as Blob).text();
   const exported = ExportedLabelTemplateSchema.parse(JSON.parse(bytes));
   expect(exported.canvas.objects.find(object => object.type === "Barcode"))
-    .toMatchObject({ textPosition: "top", text: original.text, encoding: original.encoding });
+    .toMatchObject({ textPosition: "top", fontFamily: "Georgia", text: original.text, encoding: original.encoding });
   await click(".dialog .x");
 
   await changeSelect("#pp-bposition", "bottom");
@@ -14550,7 +14539,7 @@ it("switches a barcode caption between top and bottom without changing its code 
   await click(".thumb");
   await click(discard);
   await settle();
-  expect(barcode()).toMatchObject({ textPosition: "top", text: original.text, encoding: original.encoding });
+  expect(barcode()).toMatchObject({ textPosition: "top", fontFamily: "Georgia", text: original.text, encoding: original.encoding });
   expect(value()).toEqual(original);
 
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(bytes);
@@ -14558,7 +14547,7 @@ it("switches a barcode caption between top and bottom without changing its code 
   await pressEditorButton("Import JSON");
   if (document.querySelector(discard)) await click(discard);
   await settle();
-  expect(barcode()).toMatchObject({ textPosition: "top", text: original.text, encoding: original.encoding });
+  expect(barcode()).toMatchObject({ textPosition: "top", fontFamily: "Georgia", text: original.text, encoding: original.encoding });
   expect(value()).toEqual(original);
 });
 

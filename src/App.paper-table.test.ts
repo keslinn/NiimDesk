@@ -684,8 +684,8 @@ describe("paper table measurements, style and fit", () => {
     changeValue(input("#pp-table-fill") as HTMLSelectElement, "red");
     await settle();
     expect(table.fill).toBe("red");
-    const fontSelect = input("#pp-table-ff") as HTMLSelectElement;
-    changeValue(fontSelect, "Arial");
+    await click(document.querySelector<HTMLButtonElement>("#pp-table-ff"));
+    await click(document.querySelector<HTMLButtonElement>('.font-tools [role=option][value="Arial"]'));
     await settle();
     expect(table.fontFamily).toBe("Arial");
 
