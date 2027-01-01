@@ -222,6 +222,12 @@ const scanValue = (
         path,
       };
     }
+    // Nested member and clip placements cannot define their own paper-wide
+    // copy. Refuse ambiguous input rather than dropping part of an artwork.
+    if (value.labelDeskCablePair !== undefined &&
+        (value.labelDeskCablePair !== true || path.length > 1 || value.labelDeskPdfPage !== undefined)) {
+      return { message: "Invalid linked cable layer.", problem: { code: "unsupported-value" }, path };
+    }
     state.objectCount++;
     if (state.objectCount > MAX_CANVAS_OBJECTS) {
       return {

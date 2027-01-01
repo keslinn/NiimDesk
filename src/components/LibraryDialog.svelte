@@ -1,5 +1,7 @@
 <script lang="ts">
   import ControlIcon from "$/components/ControlIcon.svelte";
+  import { stockDimensions } from "$/utils/preprint";
+  import { propsPanelText } from "$/locale/props_panel";
   import { dragDialog } from "$/utils/dialog_drag";
   import { focusEditorDialog } from "$/utils/device_focus";
   import { mountHeaderMenu } from "$/utils/header_menu";
@@ -76,7 +78,7 @@
       | { status: "superseded" }
       | { status: "failed"; problem: LibraryProblem }
     >;
-    onImport: () => void | Promise<number | void>;
+    onImport: (paperOnly?: boolean) => void | Promise<number | void>;
   }
 
   let {
@@ -128,6 +130,7 @@
   let exportNotice = $state<NativeExportNotice | null>(null);
   let nativePngError = $state<NativeExportNotice | null>(null);
   let importCount = $state<number | null>(null);
+  let paperImported = $state(false);
   let importAttempt = 0;
   let exportAllNotice = $state<ExportAllNotice | null>(null);
   let exportAllBusy = $state(false);
@@ -627,17 +630,20 @@
     }
   };
 
-  const importLabel = async () => {
+  const importLabel = async (paperOnly = false) => {
     const generation = dialogGeneration;
     const attempt = ++importAttempt;
     const isActive = () => open && generation === dialogGeneration && attempt === importAttempt;
     clearListNotices();
     error = null;
     try {
-      const count = await onImport();
+      const count = await (paperOnly ? onImport(true) : onImport());
       if (isActive() && typeof count === "number") {
         await refresh();
-        if (isActive()) importCount = count;
+        if (isActive()) {
+          paperImported = paperOnly;
+          importCount = count;
+        }
       }
     } catch (caught) {
       if (!isActive()) return;
@@ -780,7 +786,9 @@
 
       <div class="body" bind:this={bodyEl} tabindex="-1">
         <div class="io-row">
-          <button class="btn io" title={labels.importHint} onclick={importLabel}>{labels.importJson}</button>
+          <button class="btn io" title={labels.importHint} onclick={() => importLabel()}>{labels.importJson}</button>
+          <button class="btn io" data-import-paper title={labels.importPaperHint}
+            onclick={() => importLabel(true)}>{labels.importPaper}</button>
           <button class="btn io export-trigger" bind:this={exportTrigger} type="button"
             aria-haspopup="menu" aria-expanded={menu === "export"}
             aria-controls={menu === "export" ? "library-export-menu" : undefined}
@@ -841,7 +849,7 @@
           </div>
         {/if}
         {#if importCount !== null}
-          <div class="notice" role="status">{labels.listImported(importCount)}</div>
+          <div class="notice" role="status">{paperImported ? labels.paperImported : labels.listImported(importCount)}</div>
         {/if}
         {#if copyNotice}
           <div class="notice" role="status">{labels.notice("link-copied")}</div>
@@ -908,6 +916,13 @@
                     {#if sameArchive(linkedArchive, tpl)}<span class="editing-badge">{labels.editing}</span>{/if}
                   </div>
                   <span>{tpl.timestamp ? dayjs.unix(tpl.timestamp).format("YYYY-MM-DD HH:mm") : ""}</span>
+                  {#if tpl.label.preprint}
+                    {@const stock = tpl.label.preprint}
+                    {@const zh = labels.lang === "zh-CN"}
+                    <span class="stock">{labels.preprint} · {stockDimensions(stock, tpl.label.paperTurns)}{#if stock.cable}
+                      {" · "}{propsPanelText[zh ? "zh_cn" : "en"].paper.tailPositions[tpl.label.tailPos ?? "right"]}{zh ? "尾" : " tail"} {stock.cable.tailMm} mm
+                    {/if}</span>
+                  {/if}
                   {#if tpl.csv}<span class="batch">{labels.batchData}</span>{/if}
                   {#if tpl.fonts?.length}<span class="fonts">{labels.fontCount(tpl.fonts.length)}</span>{/if}
                 </div>
@@ -1363,6 +1378,8 @@
     font-size: 11px;
     font-weight: 600;
   }
+
+  .info span.stock { color: var(--i7-selected-text); font-weight: 600; font-size: 11px; }
 
   .info span.fonts {
     white-space: nowrap;

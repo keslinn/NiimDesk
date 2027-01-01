@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ToolKind } from "./ToolRail.svelte";
+  import { stockDimensions } from "$/utils/preprint";
   import { calendarText } from "$/locale/calendar";
   import CalendarPicker from "./CalendarPicker.svelte";
   import { createCompanion, removeCompanion, companionLocked, guardCalendarEdit } from "$/utils/calendar_edit";
@@ -226,6 +227,26 @@
   const rotation = $derived(labelFlipText[interfaceLocale]);
   const roll = $derived(rollSize(labelProps));
   const paperLabels = $derived(labels.paper);
+  const cable = $derived(labelProps.preprint?.cable);
+  const cableZh = $derived(interfaceLocale === "zh_cn");
+  const wholeMirror = $derived((labelProps.mirror ?? "none") !== "none");
+  const paired = $derived.by(() => {
+    void rev;
+    void selectionRevision;
+    return selection?.labelDeskCablePair === true;
+  });
+  const anyPairs = $derived.by(() => {
+    void rev;
+    return !!cable && !!canvas?.getObjects().some(obj => obj.labelDeskCablePair);
+  });
+
+  function togglePair() {
+    if (!cable || !selection || selection instanceof fabric.ActiveSelection || wholeMirror ||
+        canvas?.getActiveObject() !== selection || hasPdfPageLayer(selection) || isObjectLocked(selection)) return;
+    if (selection.labelDeskCablePair) delete selection.labelDeskCablePair;
+    else selection.labelDeskCablePair = true;
+    onChanged();
+  }
   // The empty-label hint describes how to start from a truly blank label; it
   // must track the live object list through delete, undo/redo and replacement.
   const blankLabel = $derived.by(() => {
@@ -2960,6 +2981,20 @@
   <div class="panel-end" bind:this={panelEnd} aria-hidden="true"></div>
 
   {#if selection}
+    {#if cable && !(selection instanceof fabric.ActiveSelection) && !hasPdfPageLayer(selection)}
+      <div class="sec cable-pair">
+        <label>
+          <input id="pp-cable-pair" type="checkbox" data-document-history checked={paired}
+            disabled={wholeMirror || isObjectLocked(selection)} onchange={togglePair} aria-describedby="pp-pair-tip" />
+          {cableZh ? "对称复制" : "Symmetric copy"}
+        </label>
+        <p class="hint" id="pp-pair-tip">{wholeMirror
+          ? (cableZh ? "先将整张镜像设为「无」。" : "Set whole-sheet mirroring to None first.")
+          : paired
+            ? (cableZh ? "两面同步，拖动任一侧即可调整。" : "Drag either side to move both.")
+            : (cableZh ? "在另一面生成倒置的联动副本。" : "Link a 180° copy on the other face.")}</p>
+      </div>
+    {/if}
     {#if marker}
       <div class="sec">
         <h3>{arUcoLabels.name}</h3>
@@ -3640,6 +3675,45 @@
       {/if}
     {/key}
   {:else}
+    {#if labelProps.preprint}
+      {@const stock = labelProps.preprint}
+      {@const turned = (labelProps.paperTurns ?? 0) % 2}
+      <div class="sec stock-info">
+        <h3>{cable ? (cableZh ? "线缆预印纸" : "Preprinted cable label")
+          : (cableZh ? "预印纸" : "Preprinted paper")}</h3>
+        <strong>{stock.name}</strong>
+        {#if stock.material}<div>{interfaceLocale === "zh_cn" ? "物料编号" : "Material"} · {stock.material}</div>{/if}
+        <div>{cable ? (cableZh ? "主体 " : "Body ") : ""}{stockDimensions(stock, labelProps.paperTurns)}{#if cable}{" · "}{paperLabels.tailPositions[labelProps.tailPos ?? "right"]}{cableZh ? "尾" : " tail"} {cable.tailMm} mm{/if}</div>
+        {#if cable}
+          <div>{cableZh ? "展开 " : "Unfolded "}{stockDimensions(stock, labelProps.paperTurns, true)}</div>
+          <div>{turned ? (cableZh ? "左右对折 · 距左" : "Vertical fold · from left") : (cableZh ? "上下对折 · 距上" : "Horizontal fold · from top")} {cable.foldMm} mm</div>
+        {/if}
+        <div>
+          {paperLabels.shapes[stock.shape]}
+          {#if stock.cornerRadiusMm > 0} · R {Number(stock.cornerRadiusMm.toFixed(3))} mm{/if}
+        </div>
+        <p class="hint">{interfaceLocale === "zh_cn"
+          ? "规格跟随模板。底图仅供定位，不打印。"
+          : "Size and corners follow the template. The background is for alignment only and will not print."}</p>
+      </div>
+      {#if cable}
+        <div class="sec cable-mode">
+          <div class="field">
+            <label for="pp-cable-mirror">{cableZh ? "整张镜像" : "Whole-sheet mirroring"}</label>
+            <select data-document-history id="pp-cable-mirror" class="v" disabled={anyPairs}
+              value={labelProps.mirror ?? "none"} onchange={e => setMirror(e.currentTarget)}>
+              <option value="none">{paperLabels.mirrorOptions.none}</option>
+              <option value="copy">{paperLabels.mirrorOptions.copy}</option>
+              <option value="flip">{paperLabels.mirrorOptions.flip}</option>
+            </select>
+          </div>
+          <p class="hint">{anyPairs
+            ? (cableZh ? "已有对称副本。请先逐个取消对称复制。" : "Turn off the linked copies first.")
+            : wholeMirror ? (cableZh ? "整张镜像作用于全部元素。" : "Applies to all layers.")
+              : (cableZh ? "两面独立编辑。选中元素可开启对称复制。" : "Edit either face. Select a layer to link a copy.")}</p>
+        </div>
+      {/if}
+    {:else}
     <!-- Preserve both native focus targets while a change event commits the new size. -->
     <div class="sec paper-size">
       <h3>{paperLabels.size}</h3>
@@ -3677,6 +3751,8 @@
       </div>
       {#if labelSizeError}<p class="hint warn" role="alert">{labelSizeError}</p>{/if}
     </div>
+
+    {/if}
 
     <div class="sec paper-resolution">
       <h3>{paperLabels.resolution}</h3>
@@ -3746,6 +3822,7 @@
 
     </div>
 
+    {#if !labelProps.preprint}
     <div class="sec paper-shape">
       <h3>{paperLabels.shape}</h3>
       <div class="seg" role="group" aria-label={paperLabels.shape}>
@@ -3985,13 +4062,28 @@
       {#if !presetsOpen}{@render presetFeedback()}{/if}
     </div>
 
-    {#if blankLabel}
+    {/if}
+
+    {#if blankLabel && !labelProps.preprint}
       <div class="sec hint empty-hint">{labels.emptyHint}</div>
     {/if}
   {/if}
 </div>
 
 <style>
+  .stock-info { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .stock-info strong { display: block; margin-bottom: 6px; font-size: 14px; }
+  .stock-info div { margin-top: 4px; color: var(--i7-text-2); font-size: 13px; }
+  .stock-info .hint { margin-top: 10px; }
+  .cable-pair label {
+    display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 28px;
+    font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer;
+  }
+  .cable-pair label:has(:disabled) { cursor: default; color: var(--ink-2); }
+  .cable-pair input { margin: 0; width: 16px; height: 16px; accent-color: var(--i7-accent); }
+  .cable-pair input:focus-visible { outline: 2px solid var(--i7-focus); outline-offset: 2px; }
+  .cable-pair .hint, .cable-mode .hint { margin: 5px 0 0; }
+  .cable-mode .v { width: 100%; }
   .qr-note { font-size: 12px; margin: 6px 0 0; }
   .qr-options .qr-version { grid-column: 1 / -1; }
   textarea.v { resize: vertical; }

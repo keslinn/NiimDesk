@@ -1092,3 +1092,89 @@ describe("R14 fixed-screen selection controls", () => {
     }
   });
 });
+
+describe("cable stock linked layer gestures", () => {
+  function cableFixture(zoom: number) {
+    const canvas = makeEditorCanvas(304, 200);
+    canvas.setLabelProps({
+      dpmm: 8, size: { width: 304, height: 200 }, printDirection: "top",
+      split: "horizontal", splitParts: 2, mirror: "none", shape: "rounded_rect",
+      preprint: { version: 2, name: "Cable", source: "test.png", shape: "rounded_rect", cornerRadiusMm: 1,
+        edge: "original", pixelWidth: 452, pixelHeight: 297, widthMm: 38, heightMm: 25, checksum: "00000000",
+        cable: { tailSide: "right", tailMm: 37, fold: "horizontal", foldMm: 12.5, printedFold: true } },
+    });
+    canvas.virtualZoom(zoom);
+    placeCanvasOnScreenAtZoom(canvas);
+    const source = centeredRect(28, 16);
+    source.set({ left: 64, top: 40, angle: 17 });
+    source.labelDeskCablePair = true;
+    const independent = centeredRect(32, 12);
+    independent.set({ left: 42, top: 172 });
+    canvas.add(source, independent);
+    source.setCoords();
+    independent.setCoords();
+    const at = (x: number, y: number) => clientPointForScene(canvas, new fabric.Point(x, y));
+    return { canvas, source, independent, at };
+  }
+
+  it.each([1, 4, 5])("uses one body-relative frame when dragging either face at zoom %i", zoom => {
+    const { canvas, source, independent, at } = cableFixture(zoom);
+    expect(canvas.getFoldInfo().points).toEqual([100]);
+    expect(canvas.getMirroredObjectCoords(source)).toEqual([{ pos: new fabric.Point(240, 160), flip: true }]);
+    const modified = vi.fn();
+    canvas.on("object:modified", modified);
+    dragAt(canvas, at(240, 160), at(224, 152));
+    expect(canvas.getActiveObject()).toBe(source);
+    expect(source.getCenterPoint()).toEqual(new fabric.Point(80, 48));
+    dragAt(canvas, at(80, 48), at(86, 52));
+    expect(canvas.getMirroredObjectCoords(source)[0].pos).toEqual(new fabric.Point(218, 148));
+    dragAt(canvas, at(218, 148), at(206, 64));
+    expect(source.getCenterPoint()).toEqual(new fabric.Point(98, 136));
+    expect(modified).toHaveBeenCalledTimes(3);
+    expect(independent.getCenterPoint()).toEqual(new fabric.Point(42, 172));
+    expect(canvas.getMirroredObjectCoords(independent)).toEqual([]);
+    expect(canvas.getObjects()).toHaveLength(2);
+    expect(canvas.collectObjects({ left: 185, top: 44, width: 44, height: 40 })).toEqual([source]);
+    delete source.labelDeskCablePair;
+    expect(canvas.searchPossibleTargets(canvas.getObjects(), new fabric.Point(206, 64)).target).toBeUndefined();
+    expect(canvas.getMirroredObjectCoords(source)).toEqual([]);
+  });
+
+  it("keeps half-dot barcode edges on opposite grid lines without changing their source", async () => {
+    const { canvas } = cableFixture(1);
+    const barcode = new Barcode({ left: 152, top: 50, text: "123", height: 64, encoding: "CODE128B",
+      originX: "center", originY: "center", scaleFactor: 2 });
+    barcode.labelDeskCablePair = true;
+    canvas.add(barcode);
+    await canvas.createMirroredObjects();
+    const copy = canvas.getObjects().at(-1)!;
+    expect(copy).toBeInstanceOf(Barcode);
+    expect(barcode.toObject()).not.toHaveProperty("labelDeskBarSnapReversed");
+    expect(copy.toObject()).toMatchObject({ labelDeskBarSnapReversed: "xy", angle: 180 });
+    expect(copy.getCenterPoint()).toEqual(new fabric.Point(152, 150));
+  });
+
+  it("uses the center of the rounded output raster at 300 dpi", async () => {
+    const { canvas, source } = cableFixture(1);
+    await canvas.createMirroredObjects(11.81);
+    const copy = canvas.getObjects()[1];
+    const sum = source.getCenterPoint().add(copy.getCenterPoint()).scalarMultiply(11.81 / 8);
+    expect(sum.x).toBeCloseTo(449, 6);
+    expect(sum.y).toBeCloseTo(295, 6);
+  });
+
+  it("serializes only the originals and clones the resolved layer once for output", async () => {
+    const { canvas, source } = cableFixture(1);
+    const saved = canvas.toJSON();
+    expect(saved.objects).toHaveLength(2);
+    expect(saved.objects[0]).toMatchObject({ labelDeskCablePair: true });
+    await canvas.createMirroredObjects();
+    const objects = canvas.getObjects();
+    expect(objects).toHaveLength(3);
+    expect(objects[1].getCenterPoint()).toEqual(new fabric.Point(240, 160));
+    expect(objects[1].angle).toBe(197);
+    expect(objects[1].labelDeskCablePair).toBeUndefined();
+    expect(objects[2].getCenterPoint()).toEqual(new fabric.Point(42, 172));
+    expect(source.angle).toBe(17);
+  });
+});

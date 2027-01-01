@@ -346,6 +346,7 @@ vi.mock("$/fabric-object/custom_canvas", () => ({
     setCustomBackground() {}
     setHighlightMirror() {}
     setLabelProps() {}
+    setLabelSize() {}
     async loadFromJSON(canvasJson?: FabricJson) {
       if (canvasJson !== undefined) h.loadedCanvases.push(canvasJson);
       const failPageId = h.failPdfPageId;
@@ -1893,6 +1894,74 @@ describe("print path on the shared service", () => {
     const image = printedImage(0);
     expect(image.cols).toBe(136);
     expect(image.rows).toBe(472);
+  });
+
+  it("encodes the unfolded cable page once, excluding the tail in single and batch frames", async () => {
+    h.previewCanvas = grayscaleCanvas(600, 200, (x, y) => y === 100 && (x === 1 || x === 302 || x === 316 || x === 590) ? 0 : 255);
+    const stock: LabelProps = {
+      ...labelPropsSize("top", 304, 200), shape: "rounded_rect", split: "horizontal", splitParts: 2, tailPos: "right",
+      preprint: { version: 2, widthMm: 38, heightMm: 25, shape: "rounded_rect", cornerRadiusMm: 1,
+        name: "Cable", source: "test.png", pixelWidth: 452, pixelHeight: 297, edge: "original", checksum: "00000000",
+        cable: { fold: "horizontal", foldMm: 12.5, printedFold: true, tailSide: "right", tailMm: 37 } },
+    };
+    await connect();
+    await printLabel(canvasJson, stock);
+    await printBatch(canvasJson, stock, rows());
+    expect(h.calls.printPage).toHaveLength(3);
+    for (const index of [0, 1, 2]) {
+      const image = printedImage(index);
+      expect([image.cols, image.rows]).toEqual([600, 200]);
+      const row = pixelsRow(image)!;
+      expect(row.rowNumber).toBe(100);
+      const bits = Array(75).fill(0);
+      bits[0] = 0x40;
+      bits[37] = 0x02;
+      expect([...row.rowDataBlack!]).toEqual(bits);
+    }
+    expect(stock.size).toEqual({ width: 304, height: 200 });
+  });
+
+  it("keeps a lower tail blank in the encoded single and batch frames without shortening the body", async () => {
+    h.previewCanvas = grayscaleCanvas(304, 440, (x, y) => x === 152 && (y === 199 || y === 205 || y === 431) ? 0 : 255);
+    const stock: LabelProps = {
+      ...labelPropsSize("top", 304, 200), shape: "rounded_rect", split: "horizontal", splitParts: 2, tailPos: "bottom",
+      preprint: { version: 3, widthMm: 38, heightMm: 25, shape: "rounded_rect", cornerRadiusMm: 1,
+        name: "Bottom", source: "sample.png", pixelWidth: 449, pixelHeight: 296, edge: "manual", checksum: "00000000",
+        cable: { fold: "horizontal", foldMm: 12.5, printedFold: true, tailSide: "bottom", tailMm: 30, artwork: "body" } },
+    };
+    await connect();
+    await printLabel(canvasJson, stock);
+    await printBatch(canvasJson, stock, rows());
+    expect(h.calls.printPage).toHaveLength(3);
+    for (const index of [0, 1, 2]) {
+      const image = printedImage(index);
+      expect([image.cols, image.rows]).toEqual([304, 440]);
+      expect(image.rowsData.filter(row => row.dataType === "pixels").map(row => row.rowNumber)).toEqual([199]);
+      const bits = Array(38).fill(0);
+      bits[19] = 0x80;
+      expect([...pixelsRow(image)!.rowDataBlack!]).toEqual(bits);
+    }
+    expect(stock.size).toEqual({ width: 304, height: 200 });
+  });
+
+  it("applies the preprinted stock corner to single and batch output before encoding", async () => {
+    // Only the two simulated foreground dots can contribute ink. (3,3) is
+    // inside the old 10-dot radius but outside this sheet's 15-dot radius.
+    h.previewCanvas = grayscaleCanvas(64, 32, (x, y) => y === 3 && (x === 3 || x === 26) ? 0 : 255);
+    const stock: LabelProps = {
+      ...labelPropsSize("top", 64, 32), shape: "rounded_rect",
+      preprint: { version: 1, widthMm: 8, heightMm: 4, shape: "rounded_rect", cornerRadiusMm: 1.875,
+        name: "Guide", source: "guide.png", pixelWidth: 80, pixelHeight: 40, edge: "original", checksum: "00000000" },
+    };
+    await connect();
+    await printLabel(canvasJson, stock);
+    await printBatch(canvasJson, stock, rows());
+    await printLabel(canvasJson, { ...stock, preprint: undefined });
+    expect(h.calls.printPage).toHaveLength(4);
+    for (const i of [0, 1, 2, 3]) {
+      const row = pixelsRow(printedImage(i))!;
+      expect([row.rowNumber, ...row.rowDataBlack!]).toEqual([3, i === 3 ? 0x10 : 0, 0, 0, 0x20, 0, 0, 0, 0]);
+    }
   });
 
   it("sends new labels top first for single and batch jobs without changing old downward artwork", async () => {

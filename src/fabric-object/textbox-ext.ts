@@ -5,6 +5,7 @@ import { columnHistory, recordColumnHistory, sourceOffset } from "$/utils/column
 import { findLargestFittingFontSize, MIN_FITTED_FONT_SIZE } from "$/utils/text_fit";
 
 import type { Sequence } from "$/utils/sequence";
+import type { CustomCanvas } from "./custom_canvas";
 
 interface UniqueTextboxExtProps {
   labelDeskSequence?: Sequence;
@@ -64,6 +65,22 @@ export class TouchTextbox<
   declare labelDeskAutoHeight?: boolean;
   declare labelDeskSavedColumnHeight?: number;
   declare labelDeskOtherShrink?: boolean;
+
+  // Fabric paints its caret and selection on a separate overlay. Project
+  // that feedback too, so editing the opposite face works even at 500%
+  // when the source itself may be outside the visible scroll area.
+  override renderCursorOrSelection() {
+    super.renderCursorOrSelection();
+    if (!this.isEditing || !this.canvas?.contextTop) return;
+    const center = (this.canvas as CustomCanvas).cableEditingCenter?.(this);
+    if (!center) return;
+    const ctx = this.canvas.contextTop;
+    ctx.save();
+    try {
+      ctx.transform(-1, 0, 0, -1, 2 * center.x, 2 * center.y);
+      super.renderCursorOrSelection();
+    } finally { ctx.restore(); }
+  }
 
   get verticalText() {
     return Number.isFinite(this.labelDeskColumnHeight) && this.labelDeskColumnHeight! > 0;

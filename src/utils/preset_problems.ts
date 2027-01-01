@@ -63,6 +63,7 @@ export type PresetProblem =
   | { code: "no-import-records" }
   | { code: "export-offset"; path: string; issue: PresetIssue }
   | { code: "export-unrenderable"; problem: PresetProblem }
+  | { code: "fixed-paper" }
   | { code: "canvas-not-ready" }
   | { code: "empty-name" }
   | { code: "cannot-apply"; title: string; problem: PresetProblem }

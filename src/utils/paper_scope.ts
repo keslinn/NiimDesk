@@ -1,4 +1,5 @@
 import * as fabric from "fabric";
+import { paperRadius } from "./preprint";
 import { TextboxExt } from "$/fabric-object/textbox-ext";
 import type { FabricJson, LabelProps } from "$/types";
 import { effectiveTailLength, resolvedTailPosition } from "$/utils/label_geometry";
@@ -42,7 +43,6 @@ type PaperModel =
       height: number;
     };
 
-const ROUND_RADIUS = 10;
 // The original renderer folds any stored count. Cap the emitted/enumerated
 // segments so a corrupt or huge splitParts can never allocate unbounded lists.
 const MAX_PAPER_REGIONS = 512;
@@ -576,8 +576,13 @@ const buildPaperModel = (label: LabelProps): PaperModel => {
     if (!(bounds.width > 0) || !(bounds.height > 0)) return { kind: "empty" };
     let rawRegions: PaperRegion[];
     let splitAxis: "vertical" | "horizontal" | "none" = "none";
-    if (split === "none") {
-      const radius = Math.min(ROUND_RADIUS, width / 2, height / 2);
+    if (label.preprint?.cable) {
+      // One sheet, including when the output page contains a blank tail.
+      // Rounding the folds separately would punch holes along the center.
+      rawRegions = [{ left: bounds.startX, top: bounds.startY, width: bounds.width, height: bounds.height,
+        radius: Math.min(paperRadius(label), bounds.width / 2, bounds.height / 2) }];
+    } else if (split === "none") {
+      const radius = Math.min(paperRadius(label), width / 2, height / 2);
       rawRegions = [{ left: 0, top: 0, width, height, radius }];
     } else {
       const count = Math.max(1, Math.ceil(splitParts));
@@ -608,7 +613,7 @@ const buildPaperModel = (label: LabelProps): PaperModel => {
       if (count <= MAX_PAPER_REGIONS) {
         rawRegions = rawRegions.map(region => ({
           ...region,
-          radius: Math.min(ROUND_RADIUS, region.width / 2, region.height / 2),
+          radius: Math.min(paperRadius(label), region.width / 2, region.height / 2),
         }));
       }
     }
@@ -654,7 +659,7 @@ const buildPaperModel = (label: LabelProps): PaperModel => {
  * The actual white paper painted by `CustomCanvas.drawLabelPaper`, already
  * intersected with the label canvas (`label.size`). Grey tails, grid lines and
  * separators are excluded; split rounded rectangles yield one region per fold
- * segment, with corner radius 10 clamped to each segment. Very large
+ * segment, with its corner radius clamped to each segment. Very large
  * `splitParts` values collapse to a single bounded region instead of allocating
  * one entry per fold.
  */

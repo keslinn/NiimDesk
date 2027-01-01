@@ -42,6 +42,13 @@ const notePageTurn = (
   if (object.clipPath) notePageTurn(object.clipPath, from, seen);
 };
 
+/** A linked placement is a half turn. Reverse both half-dot tie breaks,
+ * including barcodes in a group, without mutating the saved source. */
+export function turnLinkedBarEdges(clone: fabric.BaseFabricObject) {
+  notePageTurn(clone, "left", new Set());
+  notePageTurn(clone, "left", new Set());
+}
+
 /**
  * Rotate every canvas object about the label center in the page plane. The
  * object's own center and angle follow the rigid page turn; scale, skew,

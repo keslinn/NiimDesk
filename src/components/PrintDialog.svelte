@@ -4,6 +4,7 @@
   import NumberField from "./NumberField.svelte";
   import BatchRowPicker from "./BatchRowPicker.svelte";
   import { verticalPageMirror } from "$/utils/label_geometry";
+  import { stockDimensions } from "$/utils/preprint";
   import {
     cloneDraftOffset,
     resolveDraftOffset,
@@ -1347,6 +1348,11 @@
   };
 
   const mm = (px: number) => formatMillimetres(px, dpmm);
+  const pageDimensions = $derived.by(() => {
+    const stock = labelProps.preprint;
+    if (!stock?.cable) return mm(labelProps.size.width) + " mm × " + mm(labelProps.size.height) + " mm";
+    return (zh ? "展开 " : "Unfolded ") + stockDimensions(stock, labelProps.paperTurns, true);
+  });
 
   // The printer layer keeps the raw result text for logs and legacy writes,
   // plus app-owned values so a live language change can re-render counts,
@@ -1478,7 +1484,7 @@
                 : labels.previewTitle(labels.modes[printPostProcess])}</figcaption>
           </figure>
           <div class="resolution-panel">
-            <p class="hint">{mm(labelProps.size.width)} mm × {mm(labelProps.size.height)} mm · {dpiText(output.dpmm)}
+            <p class="hint">{pageDimensions} · {dpiText(output.dpmm)}
               {#if output.usePrinter} · {zh ? "本次使用设备精度" : "Printer for this job"}
               {:else if !labelProps.printDpmm} · {zh ? "自动" : "Auto"}{/if}
               {#if !$outputDevice.connected || output.unknown} · {zh ? "仅供预览" : "Preview only"}{/if}
@@ -1536,7 +1542,9 @@
                 {zh ? "使用打印机分辨率（推荐）" : "Use printer resolution (recommended)"}
               </button>
             {:else if output.window?.excess && !outputBlocked && !previewError}
-              <p class="hint">{zh
+              <p class="hint">{output.alignLeft
+                ? (zh ? "可打印范围已按设备居左，浅红色区域不打印。" : "The printer uses left alignment. Shaded margins will not print.")
+                : zh
                 ? "可打印范围已自动居中，浅红色区域不打印。"
                 : "The printable area is centered. Shaded margins will not print."}</p>
             {/if}
@@ -2117,7 +2125,7 @@
           {#if $printState === "printing" && multiple}
             {labels.batchCurrentRow($printCurrentRow, $printProgress, $printCurrentSourcePage)}
           {:else}
-            {footerPrinter} {$connectionState === "connected" ? "·" : "-"} {mm(labelProps.size.width)} mm × {mm(labelProps.size.height)} mm
+            {footerPrinter} {$connectionState === "connected" ? "·" : "-"} {pageDimensions}
             {#if !invalidCopies}<b>· {labels.labelCount(labelCount())}</b>{/if}
           {/if}
         </span>

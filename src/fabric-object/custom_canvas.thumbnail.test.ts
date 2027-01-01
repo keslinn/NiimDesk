@@ -81,6 +81,55 @@ const stateOf = (canvas: CustomCanvas) => ({
   skipControlsDrawing: (canvas as unknown as { skipControlsDrawing: boolean }).skipControlsDrawing,
 });
 
+describe("preprinted paper rendering", () => {
+  it("only paints the original in the live editor and explicit thumbnails, never in an output context", () => {
+    const props = label({
+      split: "none", shape: "rounded_rect",
+      preprint: { version: 1, widthMm: 30, heightMm: 12, shape: "rounded_rect", cornerRadiusMm: 3.25,
+        name: "Blank", source: "sample.png", pixelWidth: 300, pixelHeight: 120, edge: "original", checksum: "abc12345" },
+    });
+    const canvas = makeCanvas(props);
+    const art = { image: new Image(), png: "original", checksum: "abc12345" };
+    canvas.setPaperArt(art);
+    const editor = canvas.getContext();
+    const draw = vi.fn(), whiteFill = vi.fn();
+    editor.drawImage = draw;
+    editor.fill = () => { if (editor.fillStyle === "white") whiteFill(); };
+    canvas._renderBackground(editor);
+    expect(draw).toHaveBeenCalledWith(art.image, -120, -48, 240, 96);
+    expect(whiteFill).not.toHaveBeenCalled();
+    expect(canvas.getSafeAreaBounds()).toEqual({ left: 0, top: 0, width: 240, height: 96 });
+    expect(canvas.getPaperFitShape()).toMatchObject({ radius: 26 });
+    expect(canvas.getObjects()).toEqual([]);
+    const output = document.createElement("canvas").getContext("2d")!;
+    output.drawImage = vi.fn();
+    output.roundRect = vi.fn();
+    canvas._renderBackground(output);
+    expect(output.drawImage).not.toHaveBeenCalled();
+    expect(output.roundRect).toHaveBeenCalledWith(0, 0, 240, 96, 26);
+    canvas.setPaperArt(art, false);
+    canvas._renderBackground(editor);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(whiteFill).toHaveBeenCalledOnce();
+    const original = canvas._renderBackground.bind(canvas);
+    const thumb = vi.fn();
+    canvas._renderBackground = ctx => { ctx.drawImage = thumb; original(ctx); };
+    canvas.toCanvasElementWithObjects(0.5, canvas.getLabelCrop(), []);
+    expect(thumb).toHaveBeenCalledWith(art.image, -120, -48, 240, 96);
+    thumb.mockClear();
+    canvas.toCanvasElement();
+    expect(thumb).not.toHaveBeenCalled();
+    expect(canvas.getPreprintPng(props.preprint!)).toBe("original");
+    expect(() => canvas.getPreprintPng({ ...props.preprint!, checksum: "11111111" })).toThrow();
+    canvas.virtualZoom(8);
+    expect(canvas.getVirtualZoom()).toBe(5);
+    canvas.setLabelProps(label());
+    canvas.setPaperArt();
+    canvas.virtualZoom(8);
+    expect(canvas.getVirtualZoom()).toBe(4);
+  });
+});
+
 describe("pending-object thumbnail rendering", () => {
   it("paints live objects plus pending objects with Fabric's crop view and restores the canvas", () => {
     const canvas = makeCanvas();

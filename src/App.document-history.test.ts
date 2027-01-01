@@ -13405,6 +13405,118 @@ it("disables date insertion on locked objects and does not write after a selecti
   expect(box.text).toBe(boxText + "{date:1}");
 });
 
+describe("canvas press with an unfinished property edit", () => {
+  const press = (button = 0) => canvas.upperCanvasEl.dispatchEvent(new PointerEvent("pointerdown", {
+    bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", button, clientX: 10, clientY: 10,
+  }));
+
+  it.each([
+    ["barcode", "#pp-bt", "917003"], ["qrcode", "#pp-qt", "REG-112"],
+  ])("commits the %s to its original owner before deselection and makes one undo step", async (tool, selector, value) => {
+    await click(`[data-tool="${tool}"]`);
+    const code = canvas.getActiveObject() as Barcode | QRCode;
+    const before = CanvasUtils.serializeCanvas(canvas);
+    const field = document.querySelector<HTMLTextAreaElement>(selector)!;
+    field.focus();
+    field.select();
+    field.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, inputType: "insertText" }));
+    field.value = value;
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+    expect(code.text).not.toBe(value);
+    expect(press()).toBe(true);
+    expect(code.text).toBe(value);
+    canvas.discardActiveObject();
+    await settle();
+    const after = CanvasUtils.serializeCanvas(canvas);
+    expect(after).not.toEqual(before);
+    await click(undo);
+    expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
+    await click(redo);
+    expect(CanvasUtils.serializeCanvas(canvas)).toEqual(after);
+  });
+
+  it.each([0, 2])("finishes geometry before switching objects on button %i", async (button) => {
+    const owner = canvas.getActiveObject()!;
+    const other = canvas.getObjects().find(o => o !== owner)!;
+    const originalTop = other.top;
+    const field = document.querySelector<HTMLInputElement>("#pp-y")!;
+    field.focus();
+    field.value = "18.5";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    // happy-dom does not dispatch the browser's number change on focus loss.
+    field.addEventListener("blur", () => field.dispatchEvent(new Event("change", { bubbles: true })), { once: true });
+    expect(press(button)).toBe(true);
+    canvas.setActiveObject(other);
+    await settle();
+    expect(owner.top).toBe(18.5 * 8);
+    expect(other.top).toBe(originalTop);
+    expect(canvas.getActiveObject()).toBe(other);
+  });
+
+  it.each(["mousedown", "touchstart"])("commits before Fabric receives a standalone %s", async (type) => {
+    await click('[data-tool="barcode"]');
+    const code = canvas.getActiveObject() as Barcode;
+    const input = document.querySelector<HTMLTextAreaElement>("#pp-bt")!;
+    input.focus();
+    input.value = "CABLE-42";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    const surface = canvas.upperCanvasEl;
+    if (type === "mousedown") {
+      surface.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, buttons: 1 }));
+      surface.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    } else {
+      const point = contact(12, surface);
+      dispatchTouch("touchstart", surface, [point], [point]);
+      dispatchTouch("touchend", surface, [], [point]);
+    }
+    await settle();
+    expect(code.text).toBe("CABLE-42");
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("leaves the preset name to normal browser focus handling", async () => {
+    canvas.discardActiveObject();
+    await settle();
+    const name = document.querySelector<HTMLInputElement>("#pp-preset-name")!;
+    name.focus();
+    name.value = "Rack preset";
+    name.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    // Capture must leave this to the browser's normal focus handling.
+    expect(press()).toBe(true);
+    expect(document.activeElement).toBe(name);
+    expect(name.value).toBe("Rack preset");
+  });
+
+  it("does not send the initiating press through a linked-date confirmation", async () => {
+    await click('[data-tool="qrcode"]');
+    const code = canvas.getActiveObject() as QRCode;
+    await click("#pp-date-time");
+    await click('.props [data-date-option="date"]');
+    await click("#pp-date-summary-1");
+    const expiry = [...document.querySelectorAll<HTMLButtonElement>("#pp-date-1 button")]
+      .find(el => el.textContent!.trim() === calendarText.zh_cn.appendLinked)!;
+    expiry.click();
+    await settle();
+    const before = CanvasUtils.serializeCanvas(canvas);
+    const input = document.querySelector<HTMLTextAreaElement>("#pp-qt")!;
+    input.focus();
+    const start = input.value.indexOf("{date:1}");
+    expect(start).toBeGreaterThanOrEqual(0);
+    input.setSelectionRange(start, start + 8);
+    input.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, inputType: "deleteContentBackward" }));
+    input.setRangeText("", start, start + 8, "start");
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    await settle();
+    const passed = press();
+    await settle();
+    expect(document.querySelector(".replace-dialog")).toBeTruthy();
+    expect(passed).toBe(false);
+    await click(".replace-secondary");
+    expect(canvas.getActiveObject()).toBe(code);
+    expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
+  });
+});
+
 it.each([
   ["barcode", "#pp-bt"], ["qrcode", "#pp-qt"],
 ])("commits a same-text serial replacement in the %s textarea as a single undoable literal", async (tool, selector) => {

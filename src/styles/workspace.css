@@ -216,6 +216,14 @@
     font: 600 12px var(--font-ui); padding: 0 3px; color: var(--i7-text);
   }
   #app .zoom-cluster .z { width: auto; font-size: 12px; }
+  #app .canvas-actions:has(.stock-zoom) { grid-template-columns: 30px 56px 1fr 53px; }
+  #app .zoom-cluster .stock-zoom {
+    min-width: 0; padding: 0 17px 0 3px; height: 28px; border: 0;
+    background-color: transparent; background-position: right 0 center;
+    border-radius: 7px; cursor: pointer; align-self: center;
+  }
+  #app .zoom-cluster .stock-zoom:hover { background-color: var(--i7-hover); }
+  #app .zoom-cluster .stock-zoom::picker(select) { width: 92px; }
   #app .zoom-cluster [data-zoom="fit"] { grid-area: 2 / 1 / 3 / 3; }
   #app .zoom-cluster [data-zoom="actual"] { grid-area: 1 / 4; }
   #app .zoom-cluster [data-zoom="in"] { grid-area: 1 / 3; }

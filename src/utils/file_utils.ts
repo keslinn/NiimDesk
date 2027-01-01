@@ -1,3 +1,4 @@
+import { portableLabel, readPortableLabel } from "./paper_file";
 import { transferColumnHistory } from "./column_binding_history";
 import * as fabric from "fabric";
 import {
@@ -15,7 +16,7 @@ import Barcode from "$/fabric-object/barcode";
 import QRCode from "$/fabric-object/qrcode";
 import ArUcoMarker, { InvalidArUcoMarkerError } from "$/fabric-object/aruco";
 import PaperTable, { InvalidPaperTableError } from "$/fabric-object/paper_table";
-import { CustomCanvas } from "$/fabric-object/custom_canvas";
+import { CustomCanvas, renderCablePlacement } from "$/fabric-object/custom_canvas";
 import type { LayerObject } from "./layer_utils";
 import { CanvasUtils } from "$/utils/canvas_utils";
 import { paperScope } from "$/utils/paper_scope";
@@ -165,7 +166,7 @@ const makeThumbnail = (
       const canRenderWithObjects = typeof (canvas as unknown as {
         toCanvasElementWithObjects?: unknown;
       }).toCanvasElementWithObjects === "function";
-      const needsPaperMask = paperChanged || (labelProps !== undefined && shapeNeedsPaperMask(labelProps));
+      const needsPaperMask = !!labelProps?.preprint || paperChanged || (labelProps !== undefined && shapeNeedsPaperMask(labelProps));
       if (canRenderWithObjects && (extraObjects.length > 0 || needsPaperMask)) {
         const rendered = canvas.toCanvasElementWithObjects(
           scale,
@@ -181,7 +182,9 @@ const makeThumbnail = (
               // A mask failure must not discard the valid thumbnail.
             }
           }
-          const dataUrl = rendered.toDataURL("image/jpeg", THUMBNAIL_QUALITY);
+          const dataUrl = labelProps?.preprint
+            ? rendered.toDataURL("image/png")
+            : rendered.toDataURL("image/jpeg", THUMBNAIL_QUALITY);
           return isEmbeddedRasterDataUrl(dataUrl) ? dataUrl : undefined;
         } finally {
           rendered.width = 0;
@@ -324,6 +327,7 @@ export class FileUtils {
       csvTemplateVersion: 2,
       canvas: canvasJson,
       label: labelProps,
+      ...(labelProps.preprint ? { preprintPng: canvas.getPreprintPng(labelProps.preprint) } : {}),
       ...(thumbnailBase64 !== undefined ? { thumbnailBase64 } : {}),
       timestamp: FileUtils.timestamp(),
     };
@@ -375,7 +379,7 @@ export class FileUtils {
     const filename = parsed.title && parsed.title.trim().length > 0
       ? `${parsed.title}.json`
       : fallback;
-    const json = JSON.stringify(parsed);
+    const json = JSON.stringify(portableLabel(parsed));
     const file = new File([json], filename, { type: "application/json" });
     return { parsed, filename, fallback, json, file };
   }
@@ -423,7 +427,7 @@ export class FileUtils {
     const parsed = z.array(StoredLabelTemplateSchema).parse(labels);
     const timestamp = FileUtils.timestamp();
     const filename = `labels_${timestamp}.json`;
-    const json = JSON.stringify(parsed);
+    const json = JSON.stringify(parsed.map(portableLabel));
     const file = new File([json], filename, { type: "application/json" });
     assertFileSize(file, MAX_TEMPLATE_FILE_BYTES, "Labels JSON");
 
@@ -451,7 +455,7 @@ export class FileUtils {
     const snapshot = CanvasUtils.serializeCanvas(canvas, "artwork");
     const originals = canvas.getObjects().filter(object => !object.excludeFromExport);
     const mirrors = originals.flatMap((object, index) => {
-      if (!object.visible) return [];
+      if (!object.visible || object.labelDeskCablePair) return [];
       const center = object.getCenterPoint();
       return canvas.getMirroredObjectCoords(object).map(({ pos, flip }) => {
         const sign = flip ? -1 : 1;
@@ -473,7 +477,10 @@ export class FileUtils {
       this.assertLoadedStructure(snapshot.objects, objects, "PNG");
       const restoreTone = prepareImageToneForObjects(objects, 1, { strict: true });
       try {
-        for (const object of objects) object.render(ctx);
+        for (const [index, object] of objects.entries()) {
+          object.render(ctx);
+          if (originals[index].labelDeskCablePair) renderCablePlacement(ctx, object, width, height);
+        }
         // Move the document plane so every clip, including absolute clips inside
         // groups, sees exactly the same artwork as it did in the original.
         for (const { index, sign, dx, dy } of mirrors) {
@@ -804,7 +811,8 @@ export class FileUtils {
       );
 
       const layer = line as LayerObject;
-      poly.set({ name: layer.name, labelDeskLocked: layer.labelDeskLocked, visible: line.visible });
+      poly.set({ name: layer.name, labelDeskLocked: layer.labelDeskLocked, visible: line.visible,
+        labelDeskCablePair: line.labelDeskCablePair });
       const index = canvas.getObjects().indexOf(line);
       canvas.remove(line);
       canvas.insertAt(index, poly);
@@ -862,7 +870,7 @@ export class FileUtils {
   }
 
   static async makeLabelUrl(label: ExportedLabelTemplate): Promise<string> {
-    const labelStr = JSON.stringify({ ...label, thumbnailBase64: undefined });
+    const labelStr = JSON.stringify(portableLabel({ ...label, thumbnailBase64: undefined }));
 
     const encoder = new TextEncoder();
     const data = encoder.encode(labelStr);
@@ -877,7 +885,8 @@ export class FileUtils {
     }
 
     // Check the same JSON the receiver will read, after omitting the thumbnail.
-    const result = ExportedLabelTemplateSchema.safeParse(JSON.parse(labelStr));
+    const serialized = JSON.parse(labelStr);
+    const result = ExportedLabelTemplateSchema.safeParse(label.label.preprint ? serialized.document : serialized);
     if (!result.success) {
       const issue = result.error.issues[0];
       throw new Error(`Cannot share this label (${issue.path.join(".")}): ${issue.message}`);
@@ -954,7 +963,7 @@ export class FileUtils {
       const jsonBytes = readLinkBytes(params["uload"], "plain", MAX_TEMPLATE_FILE_BYTES);
       const jsonStr = new TextDecoder().decode(jsonBytes);
       const labelObj = parseJson(jsonStr);
-      return ExportedLabelTemplateSchema.parse(labelObj);
+      return readPortableLabel(labelObj);
     }
 
     if (!("load" in params)) {
@@ -980,6 +989,6 @@ export class FileUtils {
 
     const decoded = decoder.decode(decompressed);
     const labelObj = parseJson(decoded);
-    return ExportedLabelTemplateSchema.parse(labelObj);
+    return readPortableLabel(labelObj);
   }
 }

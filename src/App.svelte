@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { resolutionStatus, targetPaper, outputPlan } from "$/utils/print_resolution";
+  import { resolutionStatus, targetBody, targetPaper, outputPlan } from "$/utils/print_resolution";
   import { outputDevice } from "$/printer";
   import { focusEditorDialog } from "$/utils/device_focus";
   import { stepButton } from "$/utils/hold_step";
@@ -88,6 +88,8 @@
   import IconPickerDialog from "$/components/IconPickerDialog.svelte";
   import PropsPanel from "$/components/PropsPanel.svelte";
   import { FileUtils } from "$/utils/file_utils";
+  import { decodePaperArt, matchesPaper, PaperFileError, plainPaper, type PaperArt } from "$/utils/preprint";
+  import { isPaperFile, readPortableLabel, stockThumbnail } from "$/utils/paper_file";
   import { EditorSelection } from "$/fabric-object/editor_selection";
   import { trackInlineBounds } from "$/utils/font_layout_history";
   import type { FontOffset } from "$/utils/font_layout_position";
@@ -326,6 +328,9 @@
   let canvas = $state<CustomCanvas | undefined>();
   let zoomPercent = $state(100);
   let fitActive = false;
+  let preprintFit = false;
+  let previousPlainZoom = 1;
+  let preprintVisible = $state(true);
   let selection = $state<fabric.FabricObject | null>(null);
   // Never give a locked object to Fabric's selection or editing commands.
   let lockedFocus = $state.raw<fabric.FabricObject[]>([]);
@@ -359,17 +364,18 @@
 
   const rememberPaper = () => {
     try {
-      LocalStoragePersistence.saveLastLabelProps(labelProps);
+      LocalStoragePersistence.saveLastLabelProps(plainPaper(labelProps));
       unsavedPaperPreference = null;
       paperPreferenceNotice = null;
     } catch (error) {
       console.warn("Could not remember label paper settings:", error);
-      unsavedPaperPreference = $state.snapshot(labelProps);
+      unsavedPaperPreference = plainPaper($state.snapshot(labelProps));
       paperPreferenceNotice = "paperWriteFailed";
     }
   };
 
   const paperForNewLabel = (fallback: LabelProps): LabelProps => {
+    if (fallback.preprint) fallback = freshBlankLabelFromRoll(fallback);
     if (unsavedPaperPreference) return freshBlankLabelFromRoll(unsavedPaperPreference);
     try {
       const stored = LocalStoragePersistence.loadLastLabelProps();
@@ -553,7 +559,9 @@
   };
   // A document field owns its draft until its change handler has run, focus
   // leaves, or Svelte removes the field. Only a committed edit supersedes Undo.
+  const documentInputs = new WeakSet<Element>();
   const trackDocumentInput = (input: HTMLInputElement | HTMLTextAreaElement) => {
+    documentInputs.add(input);
     let held: HistoryRequest | null = null;
     let release: (() => void) | undefined;
     const finish = () => {
@@ -577,6 +585,7 @@
     const stopChange = on(parent, "change", afterField);
     const stopFocusOut = on(parent, "focusout", afterField);
     return () => {
+      documentInputs.delete(input);
       stopInput();
       stopChange();
       stopFocusOut();
@@ -1301,7 +1310,7 @@
     widthMm: number,
     heightMm: number,
   ): { width: number; height: number } | null => {
-    if (!canvas) return null;
+    if (!canvas || labelProps.preprint) return null;
     const next = resizedLabelPixels(labelProps.size, axis, widthMm, heightMm, labelProps.dpmm);
     if (next === null) return null;
     const { width, height } = next;
@@ -1331,6 +1340,9 @@
         reason: "The canvas is not ready.",
         problem: { code: "canvas-not-ready" },
       };
+    }
+    if (labelProps.preprint) {
+      return { ok: false, reason: "Preprinted paper has fixed dimensions.", problem: { code: "fixed-paper" } };
     }
     const resolved: StoredPresetResolution = resolveStoredPreset(preset, preset.offset);
     if (!resolved.ok) return resolved;
@@ -1403,6 +1415,18 @@
     );
     if (!changed) return false;
     const next: LabelProps = { ...labelProps, ...patch };
+    if (next.preprint?.cable && patch.mirror !== undefined) {
+      // A clockwise quarter turn puts the original upper face on the
+      // right, then the bottom. Only whole-face copies need this flag.
+      if (patch.mirror === "copy" && (next.paperTurns === 1 || next.paperTurns === 2)) {
+        next.mirrorCopyReversed = true;
+      } else {
+        delete next.mirrorCopyReversed;
+      }
+    }
+    if (!matchesPaper(next)) return false;
+    if (next.preprint?.cable && next.mirror && next.mirror !== "none" &&
+        canvas.getObjects().some(object => object.labelDeskCablePair)) return false;
     if (Object.prototype.hasOwnProperty.call(patch, "offset") && patch.offset === undefined) {
       delete next.offset;
     }
@@ -1435,6 +1459,17 @@
     return crossing ? "outsidePaper" : null;
   });
 
+  const fitOpeningPaper = (target: CustomCanvas) => {
+    target.openPreprintView();
+    preprintFit = true;
+  };
+
+  const resizeTurnedPaper = (target: CustomCanvas, paper: LabelProps) => {
+    const refit = preprintFit && paper.preprint;
+    target.setLabelSize(paper.size.width, paper.size.height);
+    if (refit) fitOpeningPaper(target);
+  };
+
   const chooseLabelFlip = (choice: LabelFlipChoice, remember = false): void => {
     if (!canvas || historyRestoring) return;
     const next = rotateFlipLabelProps(labelProps, "cw");
@@ -1446,7 +1481,7 @@
     labelProps = next;
     if (sessionOffset !== undefined) sessionOffset = rotateDraftOffsetClockwise(sessionOffset);
     canvas.setLabelProps(labelProps);
-    canvas.setLabelSize(next.size.width, next.size.height);
+    resizeTurnedPaper(canvas, next);
     rotatedDocument = documentIdentity;
     rev++;
     commitPaperEdit();
@@ -2929,7 +2964,7 @@
   function alignSelection(target: "objects" | "safe" | "fold", edge: SelectionAlignment) {
     const active = canvas?.getActiveObject();
     if (!canvas || !active || active !== selection || !editableCount || containsLockedObject(active)) return;
-    const paper = targetPaper(labelProps, labelProps.printDpmm ?? $outputDevice.dpmm ?? labelProps.dpmm);
+    const paper = targetBody(labelProps, labelProps.printDpmm ?? $outputDevice.dpmm ?? labelProps.dpmm);
     const output = { paper, ratio: paper.dpmm / labelProps.dpmm };
     if (target === "objects") {
       if (!(active instanceof fabric.ActiveSelection) || !alignActiveSelection(active, edge, output)) return;
@@ -3067,8 +3102,7 @@
   const openCanvasContextMenu = (event: MouseEvent) => {
     if (event.target instanceof Element && event.target.closest(".canvas-actions")) return;
     event.preventDefault();
-    if (!canvas) return;
-    if (replacementBusy || overlayOpen) return;
+    if (!canvas || replacementBusy || replacementPrompt || overlayOpen) return;
     // A DOM contextmenu does not run Fabric's mouse handlers. Convert the
     // viewport point in the same order as Fabric's cached pointer data (and
     // the left button), then reuse Fabric's public target search. The viewport
@@ -3119,6 +3153,12 @@
     contextMenu = { open: true, x: event.clientX, y: event.clientY };
   };
 
+  const cableGroupNotice = () => {
+    ungroupNotice = statusLocale === "zh_cn"
+      ? "请先取消所选元素的对称复制，再组合或拆分。"
+      : "Turn off symmetric copies on the selected layers before grouping or ungrouping.";
+  };
+
   const groupSelection = () => {
     if (!canvas) return;
     const active = canvas.getActiveObject();
@@ -3133,6 +3173,7 @@
     }
 
     const objects = [...active.getObjects()];
+    if (objects.some(object => object.labelDeskCablePair)) return cableGroupNotice();
     const stack = canvas.getObjects();
     const insertAt = Math.min(...objects.map((object) => stack.indexOf(object)).filter((index) => index >= 0));
     canvas.discardActiveObject();
@@ -3151,6 +3192,7 @@
     const active = canvas.getActiveObject();
     if (!(active instanceof fabric.Group) || active instanceof fabric.ActiveSelection) return;
 
+    if (active.labelDeskCablePair) return cableGroupNotice();
     const insertAt = Math.max(0, canvas.getObjects().indexOf(active));
     const epoch = documentEpoch;
     ungroupNotice = "";
@@ -3198,6 +3240,13 @@
       return false;
     }
     pdfPageActionNotice = null;
+    // A clipboard layer cannot silently enable a cable layout in another
+    // type of document, or combine a pair with whole-sheet mirroring.
+    if (!labelProps.preprint?.cable || (labelProps.mirror ?? "none") !== "none") {
+      for (const member of clone instanceof fabric.ActiveSelection ? clone.getObjects() : [clone]) {
+        delete member.labelDeskCablePair;
+      }
+    }
     remapCalendarClone(clone, sameDocument);
     const shared = sharedSequence(canvas.getObjects());
     if (shared) applySequence([clone], shared);
@@ -5209,20 +5258,22 @@
     return token;
   };
 
-  const validateTemplateResources = async (tpl: ExportedLabelTemplate) => {
+  type PreparedLabel = ExportedLabelTemplate & { art?: PaperArt };
+  const validateTemplateResources = async (tpl: ExportedLabelTemplate): Promise<PaperArt | undefined> => {
     await FileUtils.validateCanvasState(tpl.canvas);
     await assertUserFontsLoadable(tpl.fonts ?? []);
+    if (tpl.label.preprint && tpl.preprintPng) return decodePaperArt(tpl.label.preprint, tpl.preprintPng);
   };
 
-  const prepareReplacement = async (input: ExportedLabelTemplate): Promise<ExportedLabelTemplate> => {
+  const prepareReplacement = async (input: ExportedLabelTemplate): Promise<PreparedLabel> => {
     const tpl = ExportedLabelTemplateSchema.parse(input);
-    await validateTemplateResources(tpl);
+    const art = await validateTemplateResources(tpl);
     tpl.canvas = recoverLegacyCanvasFonts(tpl.canvas, tpl.fonts ?? []);
-    return tpl;
+    return art ? { ...tpl, art } : tpl;
   };
 
   const commitReplacement = async (
-    tpl: ExportedLabelTemplate,
+    tpl: PreparedLabel,
     isCurrent?: () => boolean,
     libraryCard?: LoadedLabelTemplate,
   ) => {
@@ -5240,6 +5291,11 @@
     const targetLabel = LabelPropsSchema.parse(tpl.label);
     const oldCanvas = CanvasUtils.serializeCanvas(canvas, "history");
     const oldLabel: LabelProps = { ...labelProps, size: { ...labelProps.size } };
+    const oldArt = oldLabel.preprint ? canvas.getPaperArt() : undefined;
+    const oldVisibility = preprintVisible;
+    const oldZoom = oldLabel.preprint || targetLabel.preprint ? canvas.getVirtualZoom() : 1;
+    const oldPreprintFit = preprintFit;
+    const oldFit = fitActive;
     const oldTitle = documentTitle;
     const oldTitleIsAutomatic = documentTitleIsAutomatic;
     const oldBatchEnabled = batchEnabled;
@@ -5280,6 +5336,10 @@
       canvas.discardActiveObject();
       selection = null;
       labelProps = { ...targetLabel, size: { ...targetLabel.size } };
+      if (oldArt || tpl.art) {
+        canvas.setPaperArt(tpl.art);
+        preprintVisible = true;
+      }
       canvas.setLabelProps(labelProps);
       canvas.setLabelSize(labelProps.size.width, labelProps.size.height);
       await FileUtils.loadCanvasState(canvas, tpl.canvas);
@@ -5350,14 +5410,29 @@
       saveOpen = false;
       savedNotice = undefined;
       sessionOffset = undefined;
-      canvas.centerView();
+      if (targetLabel.preprint) {
+        if (!oldLabel.preprint) previousPlainZoom = oldZoom;
+        fitOpeningPaper(canvas);
+      } else {
+        if (oldLabel.preprint) canvas.virtualZoom(previousPlainZoom);
+        canvas.centerView();
+      }
     } catch (error) {
       if (canvasMutated) {
         try {
           canvas.discardActiveObject();
           labelProps = oldLabel;
+          if (oldArt || tpl.art) {
+            canvas.setPaperArt(oldArt, oldVisibility);
+            preprintVisible = oldVisibility;
+          }
           canvas.setLabelProps(labelProps);
           canvas.setLabelSize(labelProps.size.width, labelProps.size.height);
+          if (oldArt || tpl.art) {
+            canvas.virtualZoom(oldZoom);
+            preprintFit = oldPreprintFit;
+            fitActive = oldFit;
+          }
           await FileUtils.loadCanvasState(canvas, oldCanvas);
           CanvasUtils.restoreDocumentLayout(canvas, oldCanvas);
           restoreActiveObjects(oldActiveIndices);
@@ -5443,6 +5518,18 @@
       token = existingToken;
     }
 
+    // Verify an embedded paper before asking anyone to discard work.
+    let prepared: PreparedLabel | undefined;
+    if (input.label.preprint) {
+      try {
+        prepared = await prepareReplacement(input);
+      } catch (error) {
+        if (token !== activeReplacementToken) return false;
+        finishReplacementRequest();
+        throw error;
+      }
+      if (token !== activeReplacementToken) return false;
+    }
     if (source === "link" || needsDiscardConfirmation()) {
       const discard = await askDiscardReplacement(source === "link" ? "link" : "replace");
       if (token !== activeReplacementToken) return false;
@@ -5453,9 +5540,8 @@
     }
 
     const baseline = captureReplacementBaseline();
-    let prepared: ExportedLabelTemplate;
     try {
-      prepared = await prepareReplacement(input);
+      prepared ??= await prepareReplacement(input);
       // The employee may have left the discard prompt open while the stored
       // version changed. Recheck the selected card before touching the draft.
       if (options?.libraryCard) await assertLibraryCardCurrent(options.libraryCard);
@@ -5738,7 +5824,12 @@
       selection = null;
       canvas.remove(...canvas.getObjects());
       const next = newDocumentState();
-      labelProps = paper;
+      if (labelProps.preprint) {
+        canvas.setPaperArt();
+        preprintVisible = true;
+        canvas.virtualZoom(previousPlainZoom);
+      }
+      labelProps = plainPaper(paper);
       sessionOffset = undefined;
       rememberPaper();
       canvas.setLabelProps(labelProps);
@@ -6226,7 +6317,7 @@
 
   const parseImportedTemplate = (input: unknown): ExportedLabelTemplate => {
     try {
-      return ExportedLabelTemplateSchema.parse(input);
+      return readPortableLabel(input);
     } catch (error) {
       const fontFailure = embeddedFontSchemaFailure(error, input);
       if (!fontFailure) throw error;
@@ -6241,15 +6332,21 @@
     }
   };
 
-  const appendImportedList = async (items: unknown[], token: number) => {
+  const appendImportedList = async (items: unknown[], token: number, singlePaper = false) => {
     const labels: ExportedLabelTemplate[] = [];
     for (const [index, item] of items.entries()) {
       if (token !== activeReplacementToken) return;
       try {
         const tpl = parseImportedTemplate(item);
-        await validateTemplateResources(tpl);
+        const art = await validateTemplateResources(tpl);
+        if (art && tpl.label.preprint && isPaperFile(item)) {
+          tpl.thumbnailBase64 = stockThumbnail(tpl.label.preprint, art);
+          tpl.timestamp = FileUtils.timestamp();
+          FileUtils.assertExportedLabelWithinFileLimit(tpl);
+        }
         labels.push(tpl);
       } catch (error) {
+        if (singlePaper) throw error;
         throw new LibraryProblemError(`Invalid label list item ${index + 1}`, {
           code: "import-list-item", position: index + 1, reason: libraryImportProblemFrom(error),
         }, { cause: error });
@@ -6268,7 +6365,7 @@
     return labels.length;
   };
 
-  const importLabelJson = async () => {
+  const importLabelJson = async (paperOnly = false) => {
     cancelStartupDefault();
     const token = beginReplacementRequest("json");
     if (token === null) return;
@@ -6276,6 +6373,9 @@
       const text = await FileUtils.pickAndReadSingleTextFile("json");
       if (token !== activeReplacementToken || text === null) return;
       const input: unknown = JSON.parse(text);
+      // A finished sheet is added as a library card, leaving the current draft intact.
+      if (isPaperFile(input)) return await appendImportedList([input], token, true);
+      if (paperOnly) throw new PaperFileError("invalid");
       if (Array.isArray(input)) return await appendImportedList(input, token);
       const tpl = parseImportedTemplate(input);
       if (await requestReplacement(tpl, "json", token)) libraryOpen = false;
@@ -6516,24 +6616,26 @@
     window.addEventListener("pointermove", onTableMoveWindow);
     window.addEventListener("pointerup", onTableUpWindow);
     window.addEventListener("pointercancel", onTableUpWindow);
-    // Fabric listens to mouse/touch events, not pointer events. Suppress the
-    // compatibility events for intercepted table header/selection gestures so
-    // the same press never starts a whole-table transform underneath.
-    const suppressTableMouse = (event: MouseEvent) => {
+    // Fabric listens to mouse/touch events, including presses that arrive
+    // without a pointerdown. Intercept table gestures here as well so the
+    // same press never starts a whole-table transform underneath.
+    const captureCanvasMouse = (event: MouseEvent) => {
+      if (!prepareCanvasPress(event)) return;
       if (event.button !== 0) return;
       if (!tablePointerInterceptsAt(event.clientX, event.clientY)) return;
       event.preventDefault();
       event.stopPropagation();
     };
-    const suppressTableTouch = (event: TouchEvent) => {
+    const captureCanvasTouch = (event: TouchEvent) => {
+      if (!prepareCanvasPress(event)) return;
       if (event.touches.length !== 1) return;
       const touch = event.touches[0];
       if (!tablePointerInterceptsAt(touch.clientX, touch.clientY)) return;
       event.preventDefault();
       event.stopPropagation();
     };
-    canvasAreaEl?.addEventListener("mousedown", suppressTableMouse, true);
-    canvasAreaEl?.addEventListener("touchstart", suppressTableTouch, { capture: true, passive: false });
+    canvasAreaEl?.addEventListener("mousedown", captureCanvasMouse, true);
+    canvasAreaEl?.addEventListener("touchstart", captureCanvasTouch, { capture: true, passive: false });
 
     userFonts.refresh();
     const unsubscribeFonts = userFonts.subscribe((fonts) => {
@@ -6549,6 +6651,7 @@
       });
     });
     canvas.onZoomChange = (zoom) => {
+      preprintFit = false;
       fitActive = false;
       zoomPercent = Math.round(zoom * 100);
     };
@@ -6628,7 +6731,8 @@
     // Opening the properties sheet can resize the viewport during a drag.
     // Keep the pointer scale stable until the gesture ends.
     const updateZoomView = () => {
-      if (fitActive) zoomToFit();
+      if (preprintFit && labelProps.preprint && canvas) fitOpeningPaper(canvas);
+      else if (fitActive) zoomToFit();
       else canvas?.ensureZoomVisible();
     };
     let resizeAfterTransform = false;
@@ -6823,7 +6927,7 @@
             live.setLabelProps(label);
             const crop = live.getLabelCrop();
             if (crop.width !== label.size.width || crop.height !== label.size.height) {
-              live.setLabelSize(label.size.width, label.size.height);
+              resizeTurnedPaper(live, label);
             }
             selectUnlockedLayers(history
               ? CanvasUtils.selectionAfterHistory(previousSelection, previousObjects, objects, history, undoRedo.selectionOverride ?? stepSelection)
@@ -7040,8 +7144,8 @@
       window.removeEventListener("pointermove", onTableMoveWindow);
       window.removeEventListener("pointerup", onTableUpWindow);
       window.removeEventListener("pointercancel", onTableUpWindow);
-      canvasAreaEl?.removeEventListener("mousedown", suppressTableMouse, true);
-      canvasAreaEl?.removeEventListener("touchstart", suppressTableTouch, true);
+      canvasAreaEl?.removeEventListener("mousedown", captureCanvasMouse, true);
+      canvasAreaEl?.removeEventListener("touchstart", captureCanvasTouch, true);
       cancelTableLongPress();
       tableDrag = null;
       unsubscribeFonts();
@@ -7294,7 +7398,21 @@
     openTableCellEditor(table, cell.row, cell.column);
   };
 
+  // Fabric can change the selection on mousedown/touchstart, before the
+  // browser normally commits a focused field. Finish it while its owner is
+  // still selected, including presses intercepted by table or lock handling.
+  const prepareCanvasPress = (event: Event) => {
+    const field = document.activeElement;
+    if (field instanceof HTMLElement && documentInputs.has(field)) field.blur();
+    // Removing a linked date can require confirmation during that blur.
+    if (!replacementPrompt) return true;
+    event.preventDefault();
+    event.stopPropagation();
+    return false;
+  };
+
   const startPan = (event: PointerEvent) => {
+    if (!prepareCanvasPress(event)) return;
     if (event.button === 2) {
       // Keep the current selection until the context-menu handler decides
       // whether another object was clicked.
@@ -8006,7 +8124,16 @@
               aria-label={editorStatusLabels.zoomOut}
               title={editorStatusLabels.zoomOutTitle}
             ><ControlIcon name="minus" /></button>
-            <span class="z">{zoomPercent}%</span>
+            {#if labelProps.preprint}
+              <select class="z stock-zoom" aria-label={statusLocale === "zh_cn" ? "纸张缩放" : "Paper zoom"}
+                value={zoomPercent} onchange={event => canvas?.virtualZoom(Number(event.currentTarget.value) / 100)}>
+                {#each [...new Set([zoomPercent, 100, 200, 300, 400, 500])].sort((a, b) => a - b) as percent (percent)}
+                  <option value={percent}>{percent}%</option>
+                {/each}
+              </select>
+            {:else}
+              <span class="z">{zoomPercent}%</span>
+            {/if}
             <button
               data-zoom="in"
               {...stepButton(() => stepZoom(true), "zoom")}
@@ -8228,16 +8355,29 @@
         aria-describedby="smart-state"
         title={editorStatusLabels.smartSnapTitle}
       >{editorStatusLabels.smartSnapName}</button>
-      <button
-        data-snap="safe"
-        class="snap-toggle"
-        class:on={safeAreaVisible}
-        onclick={toggleSafeArea}
-        aria-pressed={safeAreaVisible}
-        aria-label={editorStatusLabels.safeAreaName}
-        aria-describedby="safe-state"
-        title={editorStatusLabels.safeAreaTitle}
-      >{editorStatusLabels.safeAreaName}</button>
+      {#if labelProps.preprint}
+        <button
+          class="snap-toggle" data-preprint-toggle
+          class:on={preprintVisible}
+          aria-pressed={preprintVisible}
+          title={statusLocale === "zh_cn" ? "显示或隐藏预印底图，底图不参与打印" : "Show or hide the non-printing background"}
+          onclick={() => {
+            preprintVisible = !preprintVisible;
+            canvas?.setPreprintVisible(preprintVisible);
+          }}
+        >{statusLocale === "zh_cn" ? "底图" : "Artwork"}</button>
+      {:else}
+        <button
+          data-snap="safe"
+          class="snap-toggle"
+          class:on={safeAreaVisible}
+          onclick={toggleSafeArea}
+          aria-pressed={safeAreaVisible}
+          aria-label={editorStatusLabels.safeAreaName}
+          aria-describedby="safe-state"
+          title={editorStatusLabels.safeAreaTitle}
+        >{editorStatusLabels.safeAreaName}</button>
+      {/if}
       <span hidden id="grid-state">{editorStatusLabels.gridSnap(gridSnap)}</span>
       <span hidden id="smart-state">{editorStatusLabels.smartSnap(smartSnap)}</span>
       <span hidden id="safe-state">{editorStatusLabels.safeArea(safeAreaVisible)}</span>
@@ -8275,6 +8415,7 @@
         </button>
         ·
         <span class="doc-size">
+          {#if labelProps.preprint?.cable}{statusLocale === "zh_cn" ? "主体 " : "Body "}{/if}
           {Number(formatMillimetres(labelProps.size.width, labelProps.dpmm))} ×
           {Number(formatMillimetres(labelProps.size.height, labelProps.dpmm))} {topbarLabels.millimetres}
         </span>
@@ -8974,6 +9115,17 @@
     cursor: default;
   }
 
+  .zoom-cluster select.stock-zoom {
+    width: 70px;
+    height: 30px;
+    padding: 0 2px;
+    background-color: transparent;
+    border: none;
+    cursor: pointer;
+    text-align: center;
+  }
+  .zoom-cluster select.stock-zoom:hover { background-color: var(--i7-hover); }
+  .zoom-cluster select.stock-zoom:focus-visible { outline: 2px solid var(--i7-focus); outline-offset: -2px; }
   .zoom-cluster .z {
     font-family: var(--font-mono);
     font-size: 12.5px;

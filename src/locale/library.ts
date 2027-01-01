@@ -36,6 +36,10 @@ export type LibraryText = {
   readonly exportAllEmpty: (skipped: number) => string;
   readonly copyLink: string;
   readonly moreActions: string;
+  readonly importPaper: string;
+  readonly importPaperHint: string;
+  readonly paperImported: string;
+  readonly preprint: string;
   readonly importJson: string;
   readonly importHint: string;
   readonly listImported: (count: number) => string;
@@ -197,6 +201,17 @@ const embeddedFontText = (failure: EmbeddedFontFailure, english: boolean): strin
 };
 
 const problemText = (problem: LibraryProblem, english: boolean): string => {
+  if (problem.code === "paper-file") {
+    if (problem.reason === "legacy") return english
+      ? "This earlier demo needs a separate PNG. Generate a new paper template from the original."
+      : "旧试用文件未携带原始底图。请用原图重新生成纸张模板。";
+    if (problem.reason === "version") return english
+      ? "Unsupported paper template version. Use a compatible version of NiimDesk."
+      : "无法识别这份纸张模板的版本。请使用兼容的 NiimDesk 版本。";
+    return english
+      ? "Check the paper dimensions and embedded PNG, or select a complete .paper.json file from Paper maker."
+      : "请检查纸张规格和随附的 PNG，或重新选择制纸工具生成的完整 .paper.json 文件。";
+  }
   if (problem.code === "import-file") return importFileText(problem.problem, english);
   if (problem.code === "import-list-item") {
     const reason = problemText(problem.reason, english);
@@ -564,7 +579,7 @@ export const libraryText = {
     overwriteHint: "将替换现有的启动模板。当前画布和已保存的标签不会改变。",
     includeBatch: (count?: number) => count === undefined ? "包含批量数据" : `包含批量数据（${count} 行）`,
     includeFonts: count => `包含自定义字体（${count} 个）`,
-    linkHint: "链接本身含标签内容及所选附件，复制不会上传，请谨慎分享。",
+    linkHint: "链接包含标签内容和所选附件。使用预印纸时也会带上原图。复制不会上传，请谨慎分享。",
     outsidePaperNotSaved: "纸外元素仅保留在当前编辑中，不随模板保存。",
     setDefault: "将当前标签设为默认",
     removeDefault: "移除默认标签",
@@ -582,6 +597,10 @@ export const libraryText = {
         : `没有可导出的已保存标签；已跳过 ${skipped} 个无效或无法读取的记录。`,
     copyLink: "复制链接",
     moreActions: "更多操作",
+    importPaper: "导入纸张",
+    importPaperHint: "将制纸工具生成的 .paper.json 追加到本地标签库。",
+    paperImported: "预印纸已加入本地库。点击纸张缩略图即可编辑。",
+    preprint: "预印纸",
     importJson: "导入 JSON",
     importHint: "打开单份标签，或将标签列表追加到本地库。",
     listImported: count => count ? `已将 ${count} 份标签追加到本地库。` : "列表为空，未追加标签。",
@@ -639,7 +658,7 @@ export const libraryText = {
     overwriteHint: "This replaces the startup template. Your canvas and saved labels stay unchanged.",
     includeBatch: (count?: number) => count === undefined ? "Include batch data" : `Include batch data (${count} ${count === 1 ? "row" : "rows"})`,
     includeFonts: count => `Include ${count} custom ${count === 1 ? "font" : "fonts"}`,
-    linkHint: "The link contains your label and selected attachments. Copying does not upload them. Share with care.",
+    linkHint: "The link includes your label, any preprinted background and selected attachments. Copying does not upload them. Share with care.",
     outsidePaperNotSaved: "Elements outside the paper stay only in this editing session and are not saved with templates.",
     setDefault: "Set current as default",
     removeDefault: "Remove default",
@@ -657,6 +676,10 @@ export const libraryText = {
         : `No saved labels to export; skipped ${skipped} invalid or unreadable record${skipped === 1 ? "" : "s"}.`,
     copyLink: "Copy link",
     moreActions: "More actions",
+    importPaper: "Import paper",
+    importPaperHint: "Add a finished .paper.json file from Paper maker to the local library.",
+    paperImported: "Paper added to the local library. Select its thumbnail to start editing.",
+    preprint: "Preprinted",
     importJson: "Import JSON",
     importHint: "Open a single label or append a label list to the local library.",
     listImported: count => count

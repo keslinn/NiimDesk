@@ -5,9 +5,11 @@ import { TouchTextbox } from "./textbox-ext";
 import { EditorSelection } from "./editor_selection";
 import { DEFAULT_LABEL_PROPS, GRID_SIZE } from "$/defaults";
 import type { LabelProps } from "$/types";
+import { paintPreprint, paperRadius, preprintSize, type PaperArt, type Preprint } from "$/utils/preprint";
 import { findSmartSnap, insetBounds, SAFE_AREA_INSET_RATIO, SAFE_AREA_MAX_INSET_MM, type EditorBounds } from "$/utils/editor_layout";
 import { labelRasterError, MAX_IMAGE_PIXELS, MAX_LABEL_DIMENSION } from "$/utils/import_safety";
 import { effectiveTailLength, resolvedTailPosition } from "$/utils/label_geometry";
+import { turnLinkedBarEdges } from "$/utils/label_content_rotation";
 import { refreshDash } from "$/utils/vector_shape";
 import { outputScaleFromTransform, prepareImageToneForObjects } from "$/utils/image_edit";
 import type { PaperFitShape, PaperTableRect, PaperTableSelectionKind } from "$/utils/paper_table";
@@ -266,6 +268,26 @@ const followContentClips = (source: fabric.BaseFabricObject, clone: fabric.BaseF
   }
 };
 
+/** A paired layer projects onto the other face of this stock only.
+ * Keep the placement rule independent of a mounted editing canvas. */
+function hasCablePair(label: LabelProps, object: object) {
+  return "labelDeskCablePair" in object && object.labelDeskCablePair === true &&
+    !!label.preprint?.cable && (label.mirror ?? "none") === "none";
+}
+
+/** Render a linked placement immediately above its own source, so later
+ * independent layers stay on top on both faces. The whole scene transform
+ * also carries nested masks. No extra object enters the editable stack. */
+export function renderCablePlacement(
+  ctx: CanvasRenderingContext2D, object: fabric.FabricObject, width: number, height: number,
+) {
+  ctx.save();
+  try {
+    ctx.transform(-1, 0, 0, -1, width, height);
+    object.render(ctx);
+  } finally { ctx.restore(); }
+}
+
 export class CustomCanvas extends fabric.Canvas {
   private lockedOverlay: fabric.FabricObject[] = [];
   private readonly editorDisplay: boolean;
@@ -279,7 +301,9 @@ export class CustomCanvas extends fabric.Canvas {
 
   private labelProps: LabelProps = DEFAULT_LABEL_PROPS;
   private readonly SEPARATOR_LINE_WIDTH = 2;
-  private readonly ROUND_RADIUS = 10;
+  private paperArt?: PaperArt;
+  private showPreprint = true;
+  private thumbnailContext?: CanvasRenderingContext2D;
   private readonly TAIL_WIDTH = 40;
   private readonly GRAY = "#CFCFCF";
   private readonly MIRROR_GHOST_COLOR = "rgba(0, 0, 0, 0.3)";
@@ -524,6 +548,7 @@ export class CustomCanvas extends fabric.Canvas {
 
   override __onMouseUp(event: fabric.TPointerEvent) {
     this.beforeMarquee = undefined;
+    this.pairGesture = undefined;
     if (event.type !== "touchcancel") return super.__onMouseUp(event);
     // No click or control activation on cancel. Preserve any transform that
     // already changed geometry via Fabric's normal object:modified event.
@@ -660,7 +685,7 @@ export class CustomCanvas extends fabric.Canvas {
   }
 
   private clampZoom(value: number): number {
-    return Math.min(Math.max(this.minimumVirtualZoom, value), 4);
+    return Math.min(Math.max(this.minimumVirtualZoom, value), this.labelProps?.preprint ? 5 : 4);
   }
 
   private visualScroll(area: HTMLElement): { x: number; y: number } {
@@ -1008,7 +1033,7 @@ export class CustomCanvas extends fabric.Canvas {
     }
     this.workArea = null;
     this.workAreaHost = null;
-    this.virtualZoomRatio = Math.min(Math.max(this.minimumVirtualZoom, newZoom), 4);
+    this.virtualZoomRatio = this.clampZoom(newZoom);
     const padding = this.paddingForZoom(this.virtualZoomRatio);
     const paddingChanged = padding !== this.editorPadding;
     if (paddingChanged) this.editorPadding = padding;
@@ -1189,7 +1214,39 @@ export class CustomCanvas extends fabric.Canvas {
     this.centerView();
   }
 
+  /** Center the actual paper, leaving the editor's scrollable gutters outside
+   *  the fit calculation. Never enlarge a small original just to fill space. */
+  openPreprintView() {
+    const host = this.viewportHost();
+    if (!host) return this.resetVirtualZoom();
+    const fit = Math.min(1, host.width / this.labelWidth, host.height / this.labelHeight);
+    const zoom = fit < 0.01 ? fit : Math.floor(fit * 100 + 1e-8) / 100;
+    this.minimumVirtualZoom = Math.min(0.25, zoom);
+    this.layoutViewportCentered(host, zoom, true);
+  }
+
+  setPaperArt(art?: PaperArt, visible = true) {
+    this.paperArt = art;
+    this.showPreprint = visible;
+    this.requestRenderAll();
+  }
+
+  getPaperArt() { return this.paperArt; }
+
+  setPreprintVisible(visible: boolean) {
+    this.showPreprint = visible;
+    this.requestRenderAll();
+  }
+
+  getPreprintPng(paper: Preprint) {
+    if (!this.paperArt || this.paperArt.checksum !== paper.checksum) {
+      throw new Error("The original preprinted paper is unavailable.");
+    }
+    return this.paperArt.png;
+  }
+
   setLabelProps(value: LabelProps) {
+    if (this.labelProps?.preprint && !value.preprint) this.minimumVirtualZoom = 0.25;
     this.labelProps = value;
     this.requestRenderAll();
   }
@@ -1328,9 +1385,11 @@ export class CustomCanvas extends fabric.Canvas {
       this.calcViewportBoundaries();
       const ctx = canvasEl.getContext("2d");
       if (!ctx) throw new Error("Could not create a thumbnail canvas.");
+      this.thumbnailContext = ctx;
       this.renderCanvas(ctx, objects);
       painted = true;
     } finally {
+      this.thumbnailContext = undefined;
       this.enableRetinaScaling = original.enableRetinaScaling;
       this.viewportTransform = original.viewportTransform;
       this.width = original.width;
@@ -1433,6 +1492,7 @@ export class CustomCanvas extends fabric.Canvas {
 
   /** Per-axis safe area inset, capped at 1 mm on each side using design dpmm. */
   private safeAreaBounds(bounds: EditorBounds): EditorBounds {
+    if (this.labelProps.preprint) return bounds;
     return insetBounds(bounds, SAFE_AREA_INSET_RATIO, SAFE_AREA_MAX_INSET_MM * this.labelProps.dpmm);
   }
 
@@ -1477,7 +1537,7 @@ export class CustomCanvas extends fabric.Canvas {
         top: region.startY,
         width: region.width,
         height: region.height,
-        radius: Math.min(this.ROUND_RADIUS, region.width / 2, region.height / 2),
+        radius: Math.min(paperRadius(this.labelProps), region.width / 2, region.height / 2),
       };
     }
     return {
@@ -1627,7 +1687,8 @@ export class CustomCanvas extends fabric.Canvas {
   }
 
   visibleLockAt(point: fabric.Point) {
-    return this.getObjects().reverse().find(object => this.isVisibleLock(object) && object.containsPoint(point));
+    return this.getObjects().reverse().find(object => this.isVisibleLock(object) &&
+      (object.containsPoint(point) || (hasCablePair(this.labelProps, object) && object.containsPoint(this.opposite(point)))));
   }
 
   lockCoveringEditable(event: PointerEvent) {
@@ -1700,7 +1761,8 @@ export class CustomCanvas extends fabric.Canvas {
     }
     // The open alignment menu owns a temporary fold guide, independent of
     // the persistent safety overlay. Closing the menu restores that preference.
-    const hasGuides = this.alignmentGuide || this.safeAreaVisible || this.smartGuideX !== undefined || this.smartGuideY !== undefined;
+    const showSafeArea = this.safeAreaVisible && !this.labelProps.preprint;
+    const hasGuides = this.alignmentGuide || showSafeArea || this.smartGuideX !== undefined || this.smartGuideY !== undefined;
     if (!hasGuides && !this.tableOverlay) return;
 
     const ctx = this.contextTop;
@@ -1711,7 +1773,7 @@ export class CustomCanvas extends fabric.Canvas {
       // Overlays are drawn in label coordinates; the editor padding lives in
       // the viewport transform.
       ctx.transform(v[0], v[1], v[2], v[3], v[4], v[5]);
-      if (this.alignmentGuide || this.safeAreaVisible) {
+      if (this.alignmentGuide || showSafeArea) {
         const safe = this.alignmentGuide ?? this.getSafeAreaBounds();
         ctx.strokeStyle = "rgba(211, 61, 46, 0.62)";
         ctx.lineWidth = 1 / this.virtualZoomRatio;
@@ -1814,26 +1876,42 @@ export class CustomCanvas extends fabric.Canvas {
       return;
     }
 
-    this.drawLabelPaper(ctx);
-    // drawLabelPaper leaves the actual paper path current (excluding the tail).
-    // Never draw editor aids into Fabric's temporary export canvases.
-    if (this.gridEnabled && this.editorDisplay && ctx === this.contextContainer && ctx.canvas === this.lowerCanvasEl) {
+    const live = this.editorDisplay && ctx === this.contextContainer && ctx.canvas === this.lowerCanvasEl;
+    const paper = this.labelProps.preprint;
+    const showArt = paper && this.paperArt?.checksum === paper.checksum &&
+      ((live && this.showPreprint) || ctx === this.thumbnailContext);
+    if (showArt && this.paperArt) {
+      // The PNG already carries its own antialiased outline. A second white
+      // fill underneath would create a visible rim around the stock.
+      paintPreprint(ctx, paper, this.paperArt.image, this.labelWidth, this.labelHeight,
+        this.labelProps.paperTurns, this.labelProps.dpmm);
+      ctx.beginPath();
+      ctx.roundRect(0, 0, this.labelWidth, this.labelHeight, paperRadius(this.labelProps));
+    } else {
+      this.drawLabelPaper(ctx);
+    }
+    // Keep the paper path current for the grid. No aids in exported images.
+    if (this.gridEnabled && live) {
       this.drawPaperGrid(ctx);
     }
-    if (this.labelProps.shape === "circle") {
+    // The PNG is already marked on preprinted cable stock. Only the live
+    // editor may add a missing guide, never a thumbnail or output surface.
+    if (this.labelProps.shape === "circle" ||
+        (paper?.cable && (!live || (showArt && paper.cable.printedFold)))) {
       ctx.restore();
       return;
     }
 
     const bb = this.getLabelBounds();
     const fold = this.getFoldInfo();
-    const roundRadius = this.labelProps.shape === "rounded_rect" ? this.ROUND_RADIUS : 0;
+    const roundRadius = paperRadius(this.labelProps);
 
     // Draw separator
 
     ctx.strokeStyle = this.GRAY;
-    ctx.lineWidth = this.SEPARATOR_LINE_WIDTH;
-    ctx.setLineDash([8, 8]);
+    const guideScale = paper?.cable ? 1 / this.virtualZoomRatio : 1;
+    ctx.lineWidth = paper?.cable ? guideScale : this.SEPARATOR_LINE_WIDTH;
+    ctx.setLineDash([8 * guideScale, 8 * guideScale]);
     ctx.beginPath();
 
     if (fold.axis === "horizontal") {
@@ -1901,7 +1979,7 @@ export class CustomCanvas extends fabric.Canvas {
       return;
     }
 
-    const roundRadius = this.labelProps.shape === "rounded_rect" ? this.ROUND_RADIUS : 0;
+    const roundRadius = paperRadius(this.labelProps);
     const bb = this.getLabelBounds();
     const fold = this.getFoldInfo();
     // Use the same effective tail as getLabelBounds, including the original
@@ -1957,7 +2035,9 @@ export class CustomCanvas extends fabric.Canvas {
     const splitParts = this.labelProps.splitParts ?? 2;
 
     if (this.labelProps.shape === "rounded_rect") {
-      if (this.labelProps.split === "horizontal") {
+      if (this.labelProps.preprint?.cable) {
+        ctx.roundRect(bb.startX, bb.startY, bb.width, bb.height, roundRadius);
+      } else if (this.labelProps.split === "horizontal") {
         const segmentHeight = bb.height / splitParts;
         ctx.roundRect(
           bb.startX,
@@ -2003,16 +2083,57 @@ export class CustomCanvas extends fabric.Canvas {
     return meta !== null && meta.pageId !== this.pdfActivePageId;
   }
 
+  cableEditingCenter(object: object) {
+    if (!this.editorDisplay || !hasCablePair(this.labelProps, object)) return;
+    return new fabric.Point(this.labelWidth / 2, this.labelHeight / 2).transform(this.viewportTransform);
+  }
+
+  private opposite(point: fabric.Point) {
+    return new fabric.Point(this.labelWidth - point.x, this.labelHeight - point.y);
+  }
+
   override _checkTarget(obj: fabric.FabricObject, pointer: fabric.Point): boolean {
     if (this.isInactivePdfPageLayer(obj)) return false;
-    return super._checkTarget(obj, pointer);
+    return super._checkTarget(obj, pointer) ||
+      (hasCablePair(this.labelProps, obj) && super._checkTarget(obj, this.opposite(pointer)));
+  }
+
+  private pairGesture?: fabric.FabricObject;
+
+  /** Reflect the pressed point, then keep the same frame for the whole
+   * gesture, including a drag across the fold. Fabric edits the original
+   * object, so text selection, snapping and history all share one source. */
+  override _cacheTransformEventData(event: fabric.TPointerEvent) {
+    super._cacheTransformEventData(event);
+    const point = this._scenePoint;
+    const target = this._targetInfo?.target;
+    if (!this.labelProps.preprint?.cable || !point) return;
+    const down = event.type === "mousedown" || event.type === "pointerdown" || event.type === "touchstart";
+    const onCopy = target && hasCablePair(this.labelProps, target) && !super._checkTarget(target, point) &&
+      !(target === this.getActiveObject() && target.findControl(this._viewportPoint!, fabric.util.isTouchEvent(event))) &&
+      super._checkTarget(target, this.opposite(point));
+    if (down) this.pairGesture = onCopy ? target : undefined;
+    const pairedDrag = this.pairGesture && (!this._currentTransform || this._currentTransform.target === this.pairGesture);
+    if (pairedDrag || (event.type === "dblclick" && onCopy)) {
+      // Only the source has resize handles. Leave the viewport point at the real pointer.
+      this._scenePoint = this.opposite(point);
+    }
   }
 
   override collectObjects(
     bbox: { left: number; top: number; width: number; height: number },
     options?: { includeIntersecting?: boolean },
   ) {
-    const objects = super.collectObjects(bbox, options);
+    let objects = super.collectObjects(bbox, options);
+    if (this.labelProps.preprint?.cable) {
+      const matches = new Set(objects);
+      for (const object of super.collectObjects({
+        ...bbox, left: this.labelWidth - bbox.left - bbox.width, top: this.labelHeight - bbox.top - bbox.height,
+      }, options)) {
+        if (hasCablePair(this.labelProps, object)) matches.add(object);
+      }
+      objects = this.getObjects().reverse().filter(object => matches.has(object));
+    }
     if (this.pdfActivePageId == null) return objects;
     return objects.filter(object => !this.isInactivePdfPageLayer(object));
   }
@@ -2043,7 +2164,14 @@ export class CustomCanvas extends fabric.Canvas {
       this.paintingEditor = this.editorDisplay && ctx === this.contextContainer && ctx.canvas === this.lowerCanvasEl;
       const restoreTextClarity = this.paintingEditor ? prepareEditorTextClarity(objects) : undefined;
       try {
-        super._renderObjects(ctx, objects);
+        if (this.labelProps.preprint?.cable && (this.paintingEditor || ctx === this.thumbnailContext)) {
+          for (const object of objects) {
+            object.render(ctx);
+            if (hasCablePair(this.labelProps, object)) renderCablePlacement(ctx, object, this.labelWidth, this.labelHeight);
+          }
+        } else {
+          super._renderObjects(ctx, objects);
+        }
       } finally {
         restoreTextClarity?.();
       }
@@ -2053,6 +2181,7 @@ export class CustomCanvas extends fabric.Canvas {
     }
 
     const activeObjectCount = this.renderActiveObjectCount ?? this.getActiveObjects().length;
+    if (this.labelProps.preprint?.cable && (this.labelProps.mirror ?? "none") === "none") return;
     if (!this.highlightMirror || activeObjectCount > 1) {
       return;
     }
@@ -2080,12 +2209,37 @@ export class CustomCanvas extends fabric.Canvas {
     ctx.restore();
   }
 
+  override drawControls(ctx: CanvasRenderingContext2D) {
+    super.drawControls(ctx);
+    if (!this.editorDisplay || !this.labelProps.preprint?.cable) return;
+    for (const object of this.getActiveObjects()) {
+      if (!hasCablePair(this.labelProps, object) || !object.visible) continue;
+      ctx.save();
+      ctx.beginPath();
+      for (const p of object.getCoords()) {
+        const point = this.opposite(p).transform(this.viewportTransform);
+        ctx.lineTo(point.x, point.y);
+      }
+      ctx.closePath();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#fff";
+      ctx.stroke();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = TABLE_GUIDES.focus;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   /**
    * Return new object positions (origin is center) if object needs mirroring
    **/
   getMirroredObjectCoords(obj: fabric.FabricObject): MirrorInfo[] {
     const fold = this.getFoldInfo();
     const result: MirrorInfo[] = [];
+    if (hasCablePair(this.labelProps, obj)) {
+      return [{ pos: this.opposite(obj.getCenterPoint()), flip: true }];
+    }
 
     if (
       fold.axis === "none" ||
@@ -2129,21 +2283,38 @@ export class CustomCanvas extends fabric.Canvas {
   }
 
   /** Clone mirrored objects and add them to canvas */
-  async createMirroredObjects() {
+  async createMirroredObjects(outputDpmm?: number) {
     const objects = this.getObjects();
-    for (const obj of objects) {
+    let inserted = 0;
+    for (const [index, obj] of objects.entries()) {
       const infos = this.getMirroredObjectCoords(obj);
 
       for (const info of infos) {
         const newObj = await obj.clone();
-        newObj.setPositionByOrigin(info.pos, "center", "center");
+        let position = info.pos;
+        if (obj.labelDeskCablePair && outputDpmm && outputDpmm !== this.labelProps.dpmm &&
+            this.labelProps.preprint?.cable) {
+          // At 300 dpi each body axis is rounded to an integral dot. Use
+          // that exact center in the output frame rather than the scaled
+          // 203 dpi center. Keep the original and its editable grid intact.
+          const body = preprintSize(this.labelProps.preprint, this.labelProps.paperTurns, outputDpmm);
+          const ratio = outputDpmm / this.labelProps.dpmm;
+          position = new fabric.Point(body.width / ratio, body.height / ratio).subtract(obj.getCenterPoint());
+        }
+        newObj.setPositionByOrigin(position, "center", "center");
         if (info.flip) {
           newObj.centeredRotation = true;
           newObj.rotate((newObj.angle + 180) % 360);
         }
         newObj.setCoords();
         followContentClips(obj, newObj);
-        this.add(newObj);
+        if (hasCablePair(this.labelProps, obj)) {
+          delete newObj.labelDeskCablePair;
+          turnLinkedBarEdges(newObj);
+          this.insertAt(index + 1 + inserted++, newObj);
+        } else {
+          this.add(newObj);
+        }
       }
     }
   }

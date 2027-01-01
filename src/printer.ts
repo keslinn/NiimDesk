@@ -1683,7 +1683,7 @@ const scopedSnapshotKeys = new WeakMap<object, string>();
 function scopePrintSnapshot(canvasJson: FabricJson, label: LabelProps): FabricJson {
   const key = JSON.stringify([
     label.size, label.shape, label.split, label.splitParts,
-    label.tailPos, label.tailLength, label.paperTurns,
+    label.tailPos, label.tailLength, label.paperTurns, label.preprint?.version, label.preprint?.cornerRadiusMm, label.dpmm,
   ]);
   if (scopedSnapshotKeys.get(canvasJson) === key) return canvasJson;
   const scoped = paperScope(canvasJson, label);
@@ -1849,6 +1849,11 @@ function codePaperRelation(
 // Resolve fonts, bindings, folds and mirror copies on the design grid first.
 // Transform only the disposable scene. Group children inherit their parent's scale.
 function projectScene(canvas: CustomCanvas, target: LabelProps, ratio: number) {
+  // Fold and resolve the body first. Expand into the disposable print page
+  // once, including any masks expressed in absolute document coordinates.
+  const tail = target.preprint?.cable ? target.tailLength ?? 0 : 0;
+  const dx = target.tailPos === "left" ? tail : 0;
+  const dy = target.tailPos === "top" ? tail : 0;
   function project(object: NonNullable<FabricObject["clipPath"]>, root: boolean) {
     if (object instanceof QRCode) {
       const count = object.encodingResult.symbol?.getModuleCount();
@@ -1859,7 +1864,7 @@ function projectScene(canvas: CustomCanvas, target: LabelProps, ratio: number) {
     if (object.clipPath) project(object.clipPath, !!object.clipPath.absolutePositioned);
     if (object.strokeUniform) object.set("strokeWidth", object.strokeWidth * ratio);
     if (root) {
-      object.set({ left: object.left * ratio, top: object.top * ratio,
+      object.set({ left: object.left * ratio + dx, top: object.top * ratio + dy,
         scaleX: object.scaleX * ratio, scaleY: object.scaleY * ratio });
       object.setCoords();
     }
@@ -1890,7 +1895,7 @@ async function preparePrintScene(canvasJson: FabricJson, props: LabelProps, plan
     const textOverrides = printTextOverrides(canvas, values, formatDate, sequenceIndex);
     await CanvasUtils.ensureCanvasFonts(canvas, textOverrides);
     canvasPreprocess(canvas, values ?? {}, formatDate, sequenceIndex);
-    await canvas.createMirroredObjects();
+    await canvas.createMirroredObjects(target.dpmm);
     // A clipped SVG viewport would otherwise be composited through Fabric's
     // group cache before the final print pixels are sampled. Safe frames draw
     // directly at the print coordinates instead; see print_group_clip.ts.
@@ -2900,7 +2905,7 @@ export const renderPrintCanvas = async (
   try {
     const shifted = printRaster(scene, target.offset, planned.plan, options, sourceRow);
     const printCanvas = document.createElement("canvas");
-    const window = headWindow(target, shifted.width, shifted.height, output?.head);
+    const window = headWindow(target, shifted.width, shifted.height, output?.head, output?.alignLeft);
     const ink = options.pageColor === PageColor.Grayscale ? rasterInk(options.pageColor) : undefined;
     const shiftedImage = () => shifted instanceof ImageData
       ? shifted

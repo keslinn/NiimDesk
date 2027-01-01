@@ -1,6 +1,7 @@
 import { LabelCode, LEGACY_PRINT_TASK_NAMES } from "$/printer-adapter/preferences";
 import * as fabric from "fabric";
 import { z } from "zod";
+import { PreprintPngSchema, PreprintSchema, matchesPaper, verifyPng } from "$/utils/preprint";
 import {
   MAX_CANVAS_OBJECTS,
   MAX_COMPRESSED_FONT_BYTES,
@@ -19,6 +20,13 @@ import {
   isEmbeddedRasterDataUrl,
 } from "$/utils/import_safety";
 import { DEFAULT_DPMM, MAX_DPMM, MIN_DPMM } from "$/utils/label_resolution";
+
+declare module "fabric" {
+  interface FabricObject {
+    /** One top-level layer, with an editable 180° placement on the other face. */
+    labelDeskCablePair?: true;
+  }
+}
 
 export type ConnectionState = "connecting" | "connected" | "disconnected";
 export type ConnectionType = "bluetooth" | "serial" | "capacitor-ble";
@@ -123,6 +131,7 @@ export const PreviewPropsOffsetSchema = z.object({
 });
 
 export const LabelPropsSchema = z.object({
+  preprint: PreprintSchema.optional(),
   printDirection: z.enum(["left", "top"]),
   // Opposite edge on the same SDK axis. Omitted in legacy files.
   reverseFeed: z.boolean().optional(),
@@ -214,6 +223,8 @@ export const UserFontSchema = z.object({
 // Kept unrefined so it can be reshaped: Zod 4 rejects .omit()/.pick() on
 // object schemas that already carry refinements.
 const ExportedLabelTemplateObjectSchema = z.object({
+  // Original bytes are document resources, never a Fabric image or history entry.
+  preprintPng: PreprintPngSchema.optional(),
   canvas: FabricJsonSchema,
   label: LabelPropsSchema,
   thumbnailBase64: z.string().max(MAX_THUMBNAIL_CHARS).superRefine((value, context) => {
@@ -252,11 +263,30 @@ const checkEmbeddedFontSize = (value: { fonts?: UserFont[] }, context: z.Refinem
   }
 };
 
-export const ExportedLabelTemplateSchema = ExportedLabelTemplateObjectSchema.superRefine(checkEmbeddedFontSize);
+function checkTemplateResources(value: z.infer<typeof ExportedLabelTemplateObjectSchema>, context: z.RefinementCtx) {
+  checkEmbeddedFontSize(value, context);
+  const paper = value.label.preprint;
+  if (value.canvas.objects.some(object => object?.labelDeskCablePair !== undefined) &&
+      (!paper?.cable || (value.label.mirror ?? "none") !== "none")) {
+    context.addIssue({ code: "custom", path: ["canvas", "objects"], message: "Conflicting cable layout" });
+  }
+  if (!paper && value.preprintPng === undefined) return;
+  if (paper && value.preprintPng && matchesPaper(value.label)) {
+    try {
+      verifyPng(paper, value.preprintPng);
+      return;
+    } catch {
+      // Keep the image and its raw data out of error messages.
+    }
+  }
+  context.addIssue({ code: "custom", path: ["preprintPng"], message: "Invalid preprinted paper or PNG" });
+}
+
+export const ExportedLabelTemplateSchema = ExportedLabelTemplateObjectSchema.superRefine(checkTemplateResources);
 
 /** Template as written to storage or exported files, without the storage-assigned id. */
 export const StoredLabelTemplateSchema = ExportedLabelTemplateObjectSchema.omit({ id: true }).superRefine(
-  checkEmbeddedFontSize,
+  checkTemplateResources,
 );
 
 export const EditorSessionSchema = z.object({

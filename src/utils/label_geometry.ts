@@ -288,8 +288,15 @@ export const feedSettings = (edge: FeedEdge): Feed => ({
   reverseFeed: edge === "bottom" || edge === "right" || undefined,
 });
 
-export const rollSize = (label: LabelProps) => label.printDirection === "top"
-  ? label.size : { width: label.size.height, height: label.size.width };
+/** Physical dimensions on the roll include the blank connector. The editor
+ * instead uses label.size, which is always the body for cable stock. */
+export const rollSize = (label: LabelProps) => {
+  const size = { ...label.size };
+  if (label.preprint?.cable && !label.tailLength) {
+    size[labelTailAxis(label)] += Math.round(label.preprint.cable.tailMm * label.dpmm);
+  }
+  return label.printDirection === "top" ? size : { width: size.height, height: size.width };
+};
 
 // Orient a copy for measurement, including folds, offsets and tails.
 export const paperFacingDown = (paper: LabelProps): LabelProps => {

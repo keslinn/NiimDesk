@@ -5,6 +5,7 @@
 // rewriting employee titles, file names or raw browser text.
 
 import { z } from "zod";
+import { PaperFileError } from "./preprint";
 import { embeddedFontFailureFrom, type EmbeddedFontFailure } from "$/utils/font_problems";
 import {
   ImportFileError,
@@ -42,6 +43,7 @@ export type LibraryProblem =
       /** Schema path of that cause, for example label.size or canvas.objects[0]. */
       path?: string;
     }
+  | { code: "paper-file"; reason: PaperFileError["reason"] }
   | { code: "import-file"; problem: ImportFileProblem }
   | { code: "import-parse-failed"; detail: string }
   | { code: "import-list-item"; position: number; reason: LibraryProblem }
@@ -257,6 +259,7 @@ export const embeddedFontSchemaFailure = (
  *  error is still a developer-facing diagnostic, so only its summary becomes
  *  the detail; employee data inside the file is never rewritten. */
 export const libraryProblemFrom = (error: unknown): LibraryProblem | null => {
+  if (error instanceof PaperFileError) return { code: "paper-file", reason: error.reason };
   if (error instanceof LibraryProblemError) return error.problem;
   if (error instanceof z.ZodError) {
     const validation = validationCauseFrom(error);

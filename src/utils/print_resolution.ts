@@ -1,6 +1,7 @@
 import type { PrinterSnapshot, ModelSnapshot } from "$/printer-adapter/snapshots";
 import { singleColorInk, type RasterInk } from "./raster_ink";
 import type { LabelProps } from "$/types";
+import { expandedCablePage, preprintSize } from "./preprint";
 import { parseDeviceParameters, stalePrintheadLimit } from "$/printer-adapter/device-parameters";
 import { planPrintOffset, type RasterPixels } from "./print_offset";
 import { dpiForDpmm } from "./label_resolution";
@@ -41,30 +42,38 @@ export function readOutputDevice(connected: boolean, stale: boolean, session: nu
 export type OutputDevice = ReturnType<typeof readOutputDevice>;
 export type OutputChoice = { key: string; usePrinter?: boolean };
 
-export function targetPaper(label: LabelProps, dpmm: number): LabelProps {
+export function targetBody(label: LabelProps, dpmm: number): LabelProps {
   if (dpmm === label.dpmm) return label;
   const ratio = dpmm / label.dpmm;
   const dots = (value: number) => Math.sign(value) * Math.round(Math.abs(value) * ratio);
   return {
     ...label, dpmm,
     ...(label.tailLength !== undefined ? { tailLength: dots(label.tailLength) } : {}),
-    size: { width: dots(label.size.width), height: dots(label.size.height) },
+    // Avoid a second rounding of fractional-mm stock when changing printers.
+    size: label.preprint ? preprintSize(label.preprint, label.paperTurns, dpmm)
+      : { width: dots(label.size.width), height: dots(label.size.height) },
     offset: label.offset && { ...label.offset, x: dots(label.offset.x), y: dots(label.offset.y) },
   };
+}
+
+export function targetPaper(label: LabelProps, dpmm: number): LabelProps {
+  const body = targetBody(label, dpmm);
+  return body.preprint?.cable ? expandedCablePage(body, dpmm) : body;
 }
 
 // The SDK encodes top from left to right, left from bottom to top.
 // Split only the paper excess, never the SDK padding. Keep the extra dot
 // at the same physical end of the printhead when rotating the document.
 export function headWindow(label: LabelProps, width: number, height: number,
-  head?: number) {
+  head?: number, alignLeft = false) {
   const horizontal = label.printDirection === "top";
   const cross = horizontal ? width : height;
   const encoded = Math.ceil(cross / 8) * 8;
   const limit = head === undefined ? encoded : Math.floor(head / 8) * 8;
   const excess = Math.max(0, cross - limit);
   const reversed = !horizontal !== !!label.reverseFeed;
-  const trim = reversed ? Math.ceil(excess / 2) : Math.floor(excess / 2);
+  const leading = alignLeft && label.preprint?.cable ? 0 : Math.floor(excess / 2);
+  const trim = reversed ? excess - leading : leading;
   return {
     excess, encoded, limit, horizontal,
     x: horizontal ? trim : 0, y: horizontal ? 0 : trim,
@@ -74,7 +83,8 @@ export function headWindow(label: LabelProps, width: number, height: number,
 }
 
 export function outputPlan(label: LabelProps, device: OutputDevice, choice?: OutputChoice) {
-  const key = JSON.stringify([device.key, label.printDpmm, label.dpmm, label.size, label.printDirection, label.reverseFeed, label.offset]);
+  const key = JSON.stringify([device.key, label.printDpmm, label.dpmm, label.size, label.printDirection, label.reverseFeed,
+    label.offset, ...(label.preprint?.cable ? [label.preprint.cable.tailMm, label.tailPos] : [])]);
   const active = choice?.key === key ? choice : undefined;
   const usePrinter = !!active?.usePrinter && !!device.dpmm;
   const mismatch = !usePrinter && label.printDpmm !== undefined && device.dpmm !== undefined && label.printDpmm !== device.dpmm;
@@ -82,11 +92,16 @@ export function outputPlan(label: LabelProps, device: OutputDevice, choice?: Out
   const target = targetPaper(label, dpmm);
   const offset = planPrintOffset(target.size.width, target.size.height, target.offset);
   const head = device.head?.pixels;
-  const window = offset.ok ? headWindow(target, offset.plan.width, offset.plan.height, head) : undefined;
+  // The original B3S feeds this stock against the left edge. The P variant
+  // (272) centers it. Never impose a guessed width or crop through ink.
+  const alignLeft = !!label.preprint?.cable && device.connected && !device.stale &&
+    (device.model === 256 || device.model === 260 || device.model === 262) &&
+    (device.position === undefined || device.position === 1);
+  const window = offset.ok ? headWindow(target, offset.plan.width, offset.plan.height, head, alignLeft) : undefined;
   const unknown = device.connected && !device.dpmm && label.printDpmm === undefined;
   const blocked = mismatch || unknown || (head !== undefined && head < 8);
   const warn = device.connected && (!device.dpmm || !head || device.invalidHead || device.conflicts.length > 0);
-  return { key, dpmm, head, usePrinter, mismatch, unknown, window, blocked, warn };
+  return { key, dpmm, head, usePrinter, mismatch, unknown, window, blocked, warn, ...(alignLeft ? { alignLeft } : {}) };
 }
 export type OutputPlan = ReturnType<typeof outputPlan>;
 

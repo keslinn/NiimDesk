@@ -45,7 +45,7 @@ type MountOptions = {
     | { status: "superseded" }
     | { status: "failed"; problem: LibraryProblem }
   >;
-  onImport?: () => void | Promise<void>;
+  onImport?: (paperOnly?: boolean) => void | Promise<number | void>;
 };
 
 let mounted: ReturnType<typeof createClassComponent> | undefined;
@@ -179,6 +179,20 @@ afterEach(() => {
 });
 
 describe("LibraryDialog", () => {
+  it("distinguishes a finished paper import from opening ordinary labels", async () => {
+    const onImport = vi.fn(async (paperOnly = false) => paperOnly ? 1 : 2);
+    mountDialog({ onImport });
+    await settle();
+    await clickIo(libraryText.zh_cn.importPaper);
+    expect(onImport).toHaveBeenCalledWith(true);
+    expect(notice()?.textContent).toContain(libraryText.zh_cn.paperImported);
+    mounted!.$set({ labels: libraryText.en });
+    await settle();
+    expect(notice()?.textContent).toContain(libraryText.en.paperImported);
+    await clickIo(libraryText.en.importJson);
+    expect(onImport).toHaveBeenLastCalledWith();
+    expect(notice()?.textContent).toContain(libraryText.en.listImported(2));
+  });
   it("renders the Simplified Chinese library window and accessible controls", async () => {
     mountDialog({ embeddableFontCount: 2, hasDefault: true });
     await settle();

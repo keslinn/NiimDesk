@@ -20,7 +20,7 @@ export const configureFabric = () => {
 
   // Preserve legacy names, locks and bindings without changing how
   // ordinary Fabric documents are represented.
-  fabric.FabricObject.customProperties = ["name", "labelDeskLocked", "labelDeskCsvBindings", "labelDeskInlineSequence", "labelDeskDates", "labelDeskDatePrimary", "labelDeskDateCompanion", "labelDeskCsvFragments", "labelDeskFontSources", "labelDeskDash", "labelDeskImageTone", "labelDeskPdfPage"];
+  fabric.FabricObject.customProperties = ["name", "labelDeskLocked", "labelDeskCsvBindings", "labelDeskInlineSequence", "labelDeskDates", "labelDeskDatePrimary", "labelDeskDateCompanion", "labelDeskCsvFragments", "labelDeskFontSources", "labelDeskDash", "labelDeskImageTone", "labelDeskPdfPage", "labelDeskCablePair"];
 
   fabric.classRegistry.setClass(EditorSelection);
   fabric.classRegistry.setClass(EditorSelection, "activeSelection");

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+  <title>NiimDesk · 预印纸制作</title>
+  <!-- styles -->
+</head>
+<body>
+  <header>
+    <!-- logo -->
+    <h1 data-en="Paper maker">预印纸制作</h1>
+    <button id="language" type="button">English</button>
+  </header>
+  <main>
+    <section id="preview" aria-labelledby="previewTitle">
+      <div class="tools">
+        <h2 id="previewTitle" data-en="Preview">纸面预览</h2>
+        <button type="button" id="replace" hidden data-en="Change PNG">更换 PNG</button>
+        <input type="file" id="file" accept=".png,image/png" hidden>
+        <div id="controls" hidden>
+          <label class="check"><input type="checkbox" id="outline" checked><span data-en="Outline">纸张轮廓</span></label>
+          <select id="zoom" aria-label="缩放">
+            <option value="fit" data-en="Fit">适应窗口</option>
+            <option>100%</option><option>200%</option><option>400%</option><option>500%</option>
+          </select>
+        </div>
+      </div>
+      <div id="views" hidden>
+        <div class="switch" role="group" id="viewMode" aria-label="预览范围">
+          <button type="button" id="bodyView" aria-pressed="false" data-en="Body">编辑主体</button>
+          <button type="button" id="pageView" aria-pressed="true" data-en="Unfolded">展开预览</button>
+        </div>
+        <span id="viewSize"></span>
+      </div>
+      <div id="stage">
+        <div id="empty">
+          <svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <rect x="5" y="8" width="38" height="32" rx="5"/><circle cx="16" cy="19" r="3.5"/>
+            <path d="M6 35l9-8 7 6 10-12 11 11"/>
+          </svg>
+          <h3 data-en="Drop a single paper PNG here">拖入一张标签纸的 PNG</h3>
+          <p data-en="One rectangle or folded cable label, up to 10 MiB">单张矩形纸或对折线缆纸，最大 10 MiB</p>
+          <button id="choose" type="button" class="primary" data-en="Choose PNG">选择 PNG</button>
+        </div>
+        <div id="plane" hidden>
+          <div id="spread">
+            <div id="tailZone" hidden><span id="tailCaption"></span></div>
+            <div id="sheet">
+              <div id="art"></div>
+              <div id="cut" hidden></div>
+              <div id="fold" hidden></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="source">
+        <span id="filename" data-en="Processed locally in this window">只在当前窗口内处理</span>
+        <span id="pixels"></span>
+      </div>
+    </section>
+    <form id="form" novalidate>
+      <div class="fields">
+        <h2 data-en="Paper settings">纸张规格</h2>
+        <div id="problem" role="alert" hidden></div>
+        <div id="stockFields">
+          <label><span data-en="Stock type">纸张类型</span>
+            <select id="kind">
+              <option value="rectangle" data-en="Rectangle">矩形预印纸</option>
+              <option value="cable" data-en="Cable label">上下对折线缆纸</option>
+            </select>
+          </label>
+          <label id="artworkField" hidden>
+            <span data-en="PNG contains">PNG 范围</span>
+            <select id="artwork">
+              <option value="body" data-en="Body only">仅主体</option>
+              <option value="unfolded" data-en="With one tail">含单条纸尾</option>
+            </select>
+          </label>
+        </div>
+        <label><span data-en="Template name">模板名称</span><input id="name" maxlength="120" type="text" required autocomplete="off"></label>
+        <label><span data-en="Material number (optional)">物料编号（选填）</span><input id="material" maxlength="60" type="text" autocomplete="off"></label>
+        <div class="pair">
+          <label><span id="widthLabel" data-en="Width (mm)">宽（mm）</span><input id="width" type="number" min="0.125" step="any" inputmode="decimal" aria-describedby="sizeHelp" required></label>
+          <label><span id="heightLabel" data-en="Height (mm)">高（mm）</span><input id="height" type="number" min="0.125" step="any" inputmode="decimal" aria-describedby="sizeHelp" required></label>
+        </div>
+        <p class="note" id="sizeHelp" role="status" data-en="Measure the physical sheet, including its border.">按实际纸张填写，包含边框和留白。</p>
+        <div id="cableFields" hidden>
+          <div class="pair">
+            <label><span data-en="Tail direction">纸尾方向</span>
+              <select id="tailSide" aria-describedby="cableSummary">
+                <option value="" data-en="Choose side">请选择</option>
+                <option value="right" data-en="Right">向右</option>
+                <option value="bottom" data-en="Bottom">向下</option>
+              </select>
+            </label>
+            <label><span data-en="Tail length (mm)">尾长（mm）</span><input type="number" id="tail" step="any" min="0.125" inputmode="decimal" aria-describedby="cableSummary"></label>
+          </div>
+          <div class="foldRow">
+            <div><span data-en="Fold from top">折线距上</span> <output id="foldFromTop"></output></div>
+            <label class="check"><input type="checkbox" id="printedFold" checked><span data-en="Dashes on PNG">底图自带虚线</span></label>
+          </div>
+          <div class="tailSummary">
+            <p class="note" id="cableSummary" role="status"></p>
+            <button type="button" id="restoreTail" hidden data-en="Restore tail">恢复纸尾建议</button>
+          </div>
+        </div>
+        <div class="heading">
+          <h2 data-en="Outside corners">纸张外形</h2>
+          <button type="button" id="auto" disabled data-en="Use detection">恢复识别</button>
+        </div>
+        <div class="pair" id="shape" role="group" aria-label="纸张外形">
+          <button id="rect" type="button" disabled aria-pressed="false">
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="12"/></svg>
+            <span data-en="Square">直角</span>
+          </button>
+          <button id="round" type="button" disabled aria-pressed="false">
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="12" rx="4"/></svg>
+            <span data-en="Rounded">圆角</span>
+          </button>
+        </div>
+        <label id="radiusField" hidden><span data-en="Corner radius (mm)">圆角半径（mm）</span>
+          <input id="radius" type="number" min="0" step="any" inputmode="decimal" aria-describedby="result">
+        </label>
+        <p class="note" id="result" role="status"></p>
+      </div>
+      <footer>
+        <label class="check verify" id="confirmField" hidden>
+          <input type="checkbox" id="confirmShape" aria-describedby="cableSummary result">
+          <span id="confirmText">已核对主体尺寸、外角、折线和纸尾</span>
+        </label>
+        <p id="status" role="status"></p>
+        <button id="save" class="primary" type="submit" disabled data-en="Download paper template">生成纸张模板</button>
+        <p class="note" data-en="Import the JSON in the library. The included PNG is for alignment only and never prints.">将 JSON 导入标签库。随附底图仅供定位，不打印。</p>
+      </footer>
+    </form>
+  </main>
+  <!-- code -->
+</body>
+</html>

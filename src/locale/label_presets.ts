@@ -114,6 +114,7 @@ type MessageCopy = {
   noImportRecords: () => string;
   exportOffset: (path: string, issue: string) => string;
   exportUnrenderable: (inner: string) => string;
+  fixedPaper: () => string;
   canvasNotReady: () => string;
   emptyName: () => string;
   cannotApply: (title: string, inner: string) => string;
@@ -215,6 +216,8 @@ const makeMessage = (copy: MessageCopy): ((problem: PresetProblem) => string) =>
         return copy.exportOffset(copy.path(problem.path), copy.issue(problem.issue));
       case "export-unrenderable":
         return copy.exportUnrenderable(render(problem.problem));
+      case "fixed-paper":
+        return copy.fixedPaper();
       case "canvas-not-ready":
         return copy.canvasNotReady();
       case "empty-name":
@@ -372,6 +375,7 @@ const zhCopy: MessageCopy = {
   noImportRecords: () => "未选择要导入的预设。",
   exportOffset: (path, issue) => `已保存的偏移 ${path} 无效：${issue}`,
   exportUnrenderable: (inner) => inner,
+  fixedPaper: () => "预印纸的规格已固定。请新建空白纸后再应用预设。",
   canvasNotReady: () => "画布尚未就绪。",
   emptyName: () => "请输入预设名称。",
   cannotApply: (title, inner) => `无法应用“${title || "未命名预设"}”：${inner}`,
@@ -486,6 +490,7 @@ const enCopy: MessageCopy = {
   noImportRecords: () => "No presets were selected for import.",
   exportOffset: (path, issue) => `Invalid saved ${path}: ${issue}`,
   exportUnrenderable: (inner) => inner,
+  fixedPaper: () => "Preprinted stock has fixed dimensions. Create a blank label before applying a preset.",
   canvasNotReady: () => "The canvas is not ready.",
   emptyName: () => "Enter a preset name.",
   cannotApply: (title, inner) => `Cannot apply “${title || "Untitled preset"}”: ${inner}`,
