@@ -20,7 +20,7 @@
   <img src="images/typescript.svg" alt="TypeScript 5.9">
 </p>
 
-<p align="center"><a href="#features">Features</a> · <a href="#printer-compatibility">Compatibility</a> · <a href="#quick-start">Quick start</a> · <a href="#user-guide">User guide</a> · <a href="#roadmap">Roadmap</a> · <a href="#acknowledgments">Acknowledgments</a></p>
+<p align="center"><a href="#features">Features</a> · <a href="#printer-compatibility">Compatibility</a> · <a href="#quick-start">Quick start</a> · <a href="#user-guide">User guide</a> · <a href="#acknowledgments">Acknowledgments</a></p>
 
 ![Designing a 50 × 30 mm label for Osmanthus Oolong in NiimDesk](images/niimdesk-en.png)
 
@@ -28,7 +28,7 @@
 
 | Feature | What you can do |
 | --- | --- |
-| **Visual editor** | Drag, resize, rotate, and align elements on a canvas sized to your label stock. |
+| **Visual editor** | Import templates for cable labels and other custom labels. Drag, resize, rotate, and align elements on a canvas sized to your label stock. |
 | **Direct printing** | Connect to a NIIMBOT printer over USB serial or Bluetooth and preview the black-and-white output. |
 | **Batch printing** | Import an Excel or CSV file, generate labels from each row, and set copies per row. |
 | **Dynamic content** | Use spreadsheet fields, serial numbers, dates, and times in text, barcodes, and QR codes. |
@@ -127,27 +127,6 @@ You can preview labels without a printer connected. When you're ready, choose a 
 - **Saving your work** — Click **Save** before closing or refreshing the page. Edits are not autosaved. Your library is tied to the browser and site address you use.
 - **Sharing files** — Before sharing an export, check whether it includes batch data or custom fonts.
 - **Privacy** — NiimDesk has no ads or activity tracking. A self-hosted web server may keep access logs depending on its configuration.
-
-## Roadmap
-
-NiimDesk is in development preview. Our first priority is to test print quality and reliability on physical printers. We’ll then focus on local storage, template sharing, and deployment.
-
-### Current priorities
-
-- [ ] Test connectivity and print quality across NIIMBOT printer models
-- [ ] Expand compatibility testing on Windows
-- [ ] Improve print reliability, error messages, and recovery
-- [ ] Refine the editor based on feedback from everyday use
-
-### Planned features
-
-- [ ] **Local folders** — Choose where to save labels for easier backups and transfers.
-- [ ] **Label backgrounds** — Preview colored stock and use preprinted artwork as a guide for alignment.
-- [ ] **Shared templates on a local network** — Share templates through a NAS or a self-hosted server and save personal copies.
-- [ ] **Web 1.0** — Improve the self-hosting guide and offline experience for the first stable web release.
-- [ ] **Portable Windows app** — Run NiimDesk on Windows without an installer.
-
-> Plans may change based on feedback and testing. Each release will document the features it includes.
 
 ## Feedback and contact
 
