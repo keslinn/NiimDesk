@@ -5,7 +5,7 @@ import { TouchTextbox } from "./textbox-ext";
 import { EditorSelection } from "./editor_selection";
 import { DEFAULT_LABEL_PROPS, GRID_SIZE } from "$/defaults";
 import type { LabelProps } from "$/types";
-import { paintPreprint, paperRadius, preprintSize, type PaperArt, type Preprint } from "$/utils/preprint";
+import { paintPreprint, paperRadius, preprintSize, tracePreprintBody, type PaperArt, type Preprint } from "$/utils/preprint";
 import { findSmartSnap, insetBounds, SAFE_AREA_INSET_RATIO, SAFE_AREA_MAX_INSET_MM, type EditorBounds } from "$/utils/editor_layout";
 import { labelRasterError, MAX_IMAGE_PIXELS, MAX_LABEL_DIMENSION } from "$/utils/import_safety";
 import { effectiveTailLength, resolvedTailPosition } from "$/utils/label_geometry";
@@ -2034,10 +2034,10 @@ export class CustomCanvas extends fabric.Canvas {
 
     const splitParts = this.labelProps.splitParts ?? 2;
 
-    if (this.labelProps.shape === "rounded_rect") {
-      if (this.labelProps.preprint?.cable) {
-        ctx.roundRect(bb.startX, bb.startY, bb.width, bb.height, roundRadius);
-      } else if (this.labelProps.split === "horizontal") {
+    if (this.labelProps.preprint) {
+      tracePreprintBody(ctx, this.labelProps, bb.width, bb.height, bb.startX, bb.startY);
+    } else if (this.labelProps.shape === "rounded_rect") {
+      if (this.labelProps.split === "horizontal") {
         const segmentHeight = bb.height / splitParts;
         ctx.roundRect(
           bb.startX,

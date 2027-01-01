@@ -174,6 +174,7 @@ afterEach(() => {
   mounted?.$destroy();
   mounted = undefined;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   localStorage.clear();
   document.body.innerHTML = "";
 });
@@ -266,6 +267,68 @@ describe("LibraryDialog", () => {
     mountDialog({ currentTitle: "Untitled", currentTitleIsAutomatic: automatic });
     await chooseExport(libraryText.zh_cn.copyLink);
     expect(document.querySelector(".choice-body bdi")?.textContent).toBe(automatic ? libraryText.zh_cn.untitled : "Untitled");
+  });
+
+  function observeCards() {
+    const observed = new Map<Element, (visible: boolean) => void>();
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe(node: Element) {
+        observed.set(node, visible => this.callback([{ isIntersecting: visible }]));
+      }
+      disconnect() {}
+    });
+    return observed;
+  }
+
+  it("redraws visible cards only, without changing stored data or the copy passed to open", async () => {
+    const observed = observeCards();
+    const thumbnailBase64 = "data:image/png;base64,AAAA";
+    seed([template("A", 200, { thumbnailBase64 }), template("B", 100, { thumbnailBase64 })]);
+    const initial = LocalStoragePersistence.loadLabels();
+    const render = vi.spyOn(FileUtils, "libraryThumbnail").mockImplementation(async copy => {
+      copy.label.size.width = 1;
+      return "data:image/png;base64,BBBB";
+    });
+    const onLoad = vi.fn(() => false);
+    mountDialog({ onLoad });
+    await settle();
+    const [first, second] = cards().map(card => card.querySelector("img")!);
+    expect(render).not.toHaveBeenCalled();
+    observed.get(first)!(true);
+    await settle();
+    expect(render).toHaveBeenCalledOnce();
+    expect(first.src).toBe("data:image/png;base64,BBBB");
+    expect(second.src).toBe(thumbnailBase64);
+    expect(LocalStoragePersistence.loadLabels()).toEqual(initial);
+    first.parentElement!.click();
+    await settle();
+    expect(onLoad).toHaveBeenCalledWith(expect.objectContaining({
+      title: "A", thumbnailBase64, label: expect.objectContaining({ size: { width: 400, height: 240 } }),
+    }));
+  });
+
+  it("keeps the stored image after a redraw failure and discards work on close", async () => {
+    const observed = observeCards();
+    const thumbnailBase64 = "data:image/png;base64,AAAA";
+    seed(["A", "B", "C"].map((name, i) => template(name, 300 - i, { thumbnailBase64 })));
+    let resolve!: (src: string) => void;
+    const render = vi.spyOn(FileUtils, "libraryThumbnail")
+      .mockRejectedValueOnce(new Error("cannot draw"))
+      .mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    mountDialog();
+    await settle();
+    const images = cards().map(card => card.querySelector("img")!);
+    for (const image of images) observed.get(image)!(true);
+    await settle();
+    expect(render).toHaveBeenCalledTimes(2);
+    closeButton().click();
+    await settle();
+    expect(dialog()).toBeNull();
+    resolve("data:image/png;base64,BBBB");
+    await settle();
+    expect(render).toHaveBeenCalledTimes(2);
+    for (const image of images) expect(image.src).toBe(thumbnailBase64);
   });
 
   it("keeps a card usable and localized when an embedded thumbnail cannot be decoded", async () => {

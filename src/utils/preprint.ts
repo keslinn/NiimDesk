@@ -161,6 +161,17 @@ export function paperRadius(label: LabelProps): number {
   return label.preprint ? label.preprint.cornerRadiusMm * label.dpmm : 10;
 }
 
+/** The editor, its shadow and the preview use the same blank stock outline.
+ * A fold on preprinted cable stock does not split the body into two shapes. */
+export function tracePreprintBody(
+  ctx: { rect(x: number, y: number, w: number, h: number): void;
+    roundRect(x: number, y: number, w: number, h: number, radius: number): void },
+  label: LabelProps, width: number, height: number, x = 0, y = 0,
+) {
+  if (label.shape === "rounded_rect") ctx.roundRect(x, y, width, height, paperRadius(label));
+  else ctx.rect(x, y, width, height);
+}
+
 export function plainPaper(label: LabelProps): LabelProps {
   if (!label.preprint) return label;
   const { preprint, ...plain } = label;
@@ -247,7 +258,7 @@ export async function decodePaperArt(p: Pick<Preprint, "pixelWidth" | "pixelHeig
   return { image, png, checksum: p.checksum };
 }
 
-/** Only the live editor and explicit library thumbnails call this. */
+/** Display only: editor, thumbnails and the separate print-dialog reference layer. */
 export function paintPreprint(
   ctx: CanvasRenderingContext2D, p: Preprint, image: HTMLImageElement, width: number, height: number,
   turns = 0, dpmm = DEFAULT_DPMM,

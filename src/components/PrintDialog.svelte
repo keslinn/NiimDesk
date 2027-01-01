@@ -4,7 +4,7 @@
   import NumberField from "./NumberField.svelte";
   import BatchRowPicker from "./BatchRowPicker.svelte";
   import { verticalPageMirror } from "$/utils/label_geometry";
-  import { stockDimensions } from "$/utils/preprint";
+  import { paintPreprint, preprintSize, tracePreprintBody, stockDimensions, type PaperArt } from "$/utils/preprint";
   import {
     cloneDraftOffset,
     resolveDraftOffset,
@@ -91,7 +91,7 @@
     contrastStep, defaultContrastSelection, formatContrastValue, setContrastValue,
     type ContrastKey, type ContrastSelection,
   } from "$/utils/contrast_lock";
-  import { headNotes, resolutionNotes, dpiText, outputPlan, type OutputChoice } from "$/utils/print_resolution";
+  import { headNotes, resolutionNotes, dpiText, outputPlan, targetPaper, type OutputChoice } from "$/utils/print_resolution";
   import {
     formatMillimetres,
     formatOffsetMillimetres,
@@ -154,6 +154,7 @@
     autoPrintStartRevision?: number;
     canvasRevision?: number;
     getCanvasJson: () => FabricJson;
+    getPaperArt?: () => PaperArt | undefined;
     /** Preserve the editor's field numbers when paper filtering removes earlier dates. */
     getDateNumbers?: () => ReadonlyMap<string, number> | undefined;
     labelProps: LabelProps;
@@ -177,7 +178,7 @@
     labels?: PrintDialogLabels;
   }
 
-  let { interfaceLocale = "en", open = $bindable(), returnFocusTo, paperIssue, autoPrint = false, autoPrintStartRevision = 0, canvasRevision = 0, getCanvasJson, getDateNumbers, labelProps, dpmm, batchEnabled, csvText, missingFontFamilies, activePdfPageId = null, hasPendingColumns = false, requiresCsv = false, onReviewColumns, sessionOffset, onSessionOffsetChange, onLabelOffset, documentIdentity = 0, getDocumentIdentity, labels = printDialogText.en }: Props = $props();
+  let { interfaceLocale = "en", open = $bindable(), returnFocusTo, paperIssue, autoPrint = false, autoPrintStartRevision = 0, canvasRevision = 0, getCanvasJson, getPaperArt, getDateNumbers, labelProps, dpmm, batchEnabled, csvText, missingFontFamilies, activePdfPageId = null, hasPendingColumns = false, requiresCsv = false, onReviewColumns, sessionOffset, onSessionOffsetChange, onLabelOffset, documentIdentity = 0, getDocumentIdentity, labels = printDialogText.en }: Props = $props();
 
   const sequenceLabels = $derived(sequenceText[interfaceLocale]);
   let refreshSequence = $state(0);
@@ -260,6 +261,16 @@
   let postProcessInvert = $state<boolean>(DEFAULT_PRINT_OPTIONS.postProcessInvert);
   let postProcessMirror = $state<boolean>(DEFAULT_PRINT_OPTIONS.postProcessMirror);
   let previewEl: HTMLCanvasElement | undefined = $state();
+  let blankEl: HTMLCanvasElement | undefined = $state();
+  let artworkEl: HTMLCanvasElement | undefined = $state();
+  let showArtwork = $state(true);
+  const artwork = $derived.by(() => {
+    if (!open || !labelProps.preprint) return;
+    void documentIdentity;
+    void canvasRevision;
+    const art = getPaperArt?.();
+    return art?.checksum === labelProps.preprint.checksum ? art : undefined;
+  });
   let parsed = $state<BatchParseResult>({ columns: [], rows: [], issues: [], errors: [], valid: false });
   let selectedSourceRow = $state(1);
   let printScope = $state<BatchPrintScope>("all");
@@ -577,6 +588,7 @@
     if (wasOpen) return;
     wasOpen = true;
     previewOpenRound += 1;
+    showArtwork = true;
     autoPrintArmed = autoPrint === true;
     autoPrintFired = false;
     formatDate = capturePrintTime();
@@ -783,6 +795,8 @@
       previewReadyKey = "";
       previewPending = false;
       previewEl.width = previewEl.height = 1;
+      if (artworkEl) artworkEl.width = 1;
+      if (blankEl) blankEl.width = 1;
       return;
     }
     void renderPreview(previewSnapshot(), requestedBatch);
@@ -991,8 +1005,9 @@
   function drawPaper(
     canvas: HTMLCanvasElement,
     frame: HTMLCanvasElement | ImageData,
-    crop: ReturnType<typeof outputPlan>["window"],
+    snapshot: ReturnType<typeof previewSnapshot>,
   ) {
+    const { window: crop, dpmm: density } = snapshot.output;
     // Successful pages contain only the head window. Rejected pages include
     // the margins so the employee can see which marks need to move.
     const printable = frame instanceof HTMLCanvasElement;
@@ -1011,6 +1026,50 @@
       context.drawImage(frame, crop?.x ?? 0, crop?.y ?? 0);
     } else {
       context.putImageData(frame, 0, 0);
+    }
+    // Both paper views stay behind the unchanged print raster. Original PNGs
+    // already carry the stock outline and must not overlap a second white fill.
+    if (artworkEl && blankEl && artwork && snapshot.props.preprint) {
+      const stock = snapshot.props.preprint;
+      const target = targetPaper(snapshot.props, density);
+      const body = preprintSize(stock, target.paperTurns, density);
+      const tail = stock.cable ? target.tailLength ?? 0 : 0;
+      const offset = target.offset?.offsetType === "outer" ? target.offset : undefined;
+      const x = (target.tailPos === "left" ? tail : 0) + Math.max(0, -Math.trunc(offset?.x ?? 0));
+      const y = (target.tailPos === "top" ? tail : 0) + Math.max(0, -Math.trunc(offset?.y ?? 0));
+      const scale = Math.min(2, 1024 / Math.max(width, height));
+      for (const layer of [artworkEl, blankEl]) {
+        layer.width = Math.max(1, Math.round(width * scale));
+        layer.height = Math.max(1, Math.round(height * scale));
+        const ctx = layer.getContext("2d")!;
+        ctx.scale(layer.width / width, layer.height / height);
+        ctx.fillStyle = "white";
+        // Leave only the unfolded tail, external padding and head warnings
+        // on a white backing. Never fill behind the artwork itself.
+        if (width > body.width || height > body.height) {
+          ctx.beginPath();
+          ctx.rect(0, 0, width, height);
+          ctx.rect(x, y, body.width, body.height);
+          ctx.fill("evenodd");
+        }
+        if (crop?.excess) {
+          ctx.beginPath();
+          ctx.rect(0, 0, width, height);
+          ctx.rect(crop.x, crop.y, crop.width, crop.height);
+          ctx.fill("evenodd");
+          ctx.beginPath();
+          ctx.rect(crop.x, crop.y, crop.width, crop.height);
+          ctx.clip();
+        }
+        ctx.translate(x, y);
+        if (layer === artworkEl) {
+          paintPreprint(ctx, stock, artwork.image, body.width, body.height, target.paperTurns, density);
+        } else {
+          ctx.beginPath();
+          tracePreprintBody(ctx, target, body.width, body.height);
+          ctx.fill();
+        }
+      }
     }
     if (!crop?.excess) return;
     context.fillStyle = printable ? "#e3a69a" : "rgba(220, 70, 50, 0.35)";
@@ -1066,7 +1125,7 @@
         formatDate: snapshot.formatDate,
       }, snapshot.sourceRow, paper => { rejectedPaper = paper; });
       if (request !== previewRequest || !previewEl || !open || !dialogDocumentMatches()) return;
-      drawPaper(previewEl, rendered, snapshot.output.window);
+      drawPaper(previewEl, rendered, snapshot);
       previewFailure = undefined;
       previewRawError = "";
       previewPending = false;
@@ -1111,11 +1170,13 @@
       // Only show the current request's rejected raster. Never publish it
       // as ready, or leave an earlier successful page visible on other errors.
       if (rejectedPaper) {
-        drawPaper(previewEl, rejectedPaper, snapshot.output.window);
+        drawPaper(previewEl, rejectedPaper, snapshot);
         return;
       }
       previewEl.width = 1;
       previewEl.height = 1;
+      if (artworkEl) artworkEl.width = 1;
+      if (blankEl) blankEl.width = 1;
       previewEl.getContext("2d")?.clearRect(0, 0, 1, 1);
     }
   };
@@ -1476,12 +1537,26 @@
           {/if}
           <figure class="preview-strip">
             <FeedDirection label={labelProps} labels={labelFlipText[interfaceLocale]} />
-            <canvas bind:this={previewEl} class="label-prev"></canvas>
-            <figcaption class="preview-caption">{doubleColorApplies
-              ? labels.doubleColorPreviewTitle(labels.modes[printPostProcess])
-              : grayscaleApplies
-                ? labels.grayscalePreviewTitle
-                : labels.previewTitle(labels.modes[printPostProcess])}</figcaption>
+            <div class="preview-sheet" class:preprinted={!!artwork}>
+              {#if artwork}
+                <canvas bind:this={artworkEl} class="preview-artwork" hidden={!showArtwork} aria-hidden="true"></canvas>
+                <canvas bind:this={blankEl} class="preview-blank" hidden={showArtwork} aria-hidden="true"></canvas>
+              {/if}
+              <canvas bind:this={previewEl} class="label-prev"></canvas>
+            </div>
+            <figcaption class="preview-info" class:with-artwork={!!artwork}>
+              <span class="preview-caption">{doubleColorApplies
+                ? labels.doubleColorPreviewTitle(labels.modes[printPostProcess])
+                : grayscaleApplies
+                  ? labels.grayscalePreviewTitle
+                  : labels.previewTitle(labels.modes[printPostProcess])}</span>
+              {#if artwork}
+                <label class="artwork-toggle">
+                  <input type="checkbox" bind:checked={showArtwork} />
+                  {zh ? "显示底图" : "Show artwork"}
+                </label>
+              {/if}
+            </figcaption>
           </figure>
           <div class="resolution-panel">
             <p class="hint">{pageDimensions} · {dpiText(output.dpmm)}
@@ -2295,6 +2370,7 @@
   }
 
   .preview-strip {
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -2331,7 +2407,7 @@
     font-size: 12px;
     color: var(--ink-2);
   }
-  .preview-caption {
+  .preview-info {
     align-self: stretch;
     text-align: center;
     color: var(--ink-2);
@@ -2340,7 +2416,46 @@
     line-height: 1.4;
   }
 
+  .preview-info.with-artwork {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+    font-size: 11px;
+  }
+  .preview-caption { min-width: 0; }
+
+  .preview-sheet {
+    position: relative;
+    max-width: 100%;
+  }
+  .preview-artwork, .preview-blank {
+    position: absolute;
+    inset: 1px;
+    width: calc(100% - 2px);
+    height: calc(100% - 2px);
+    pointer-events: none;
+  }
+  .artwork-toggle {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    max-width: 55%;
+    gap: 4px;
+    min-height: 20px;
+    cursor: pointer;
+  }
+  .artwork-toggle input {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    margin: 0;
+    --i7-accent: color-mix(in srgb, var(--ink-2) 76%, var(--i7-preview-bg));
+    accent-color: var(--i7-accent);
+  }
   .label-prev {
+    display: block;
     width: auto;
     height: auto;
     max-width: 100%;
@@ -2348,7 +2463,14 @@
     background: #fff;
     border: 1px solid var(--line-2);
     border-radius: 0;
-    image-rendering: pixelated;
+    image-rendering: auto;
+  }
+  .preprinted .label-prev {
+    position: relative;
+    background: transparent;
+    border-color: transparent;
+    /* White raster pixels reveal the paper or, outside it, the preview pane. */
+    mix-blend-mode: multiply;
   }
 
   /* Keep the current warning, rejected image and previous receipt distinct

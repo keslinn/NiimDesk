@@ -12,7 +12,8 @@ import { MAX_IMAGE_PIXELS, MAX_LABEL_DIMENSION } from "$/utils/import_safety";
 import PrintDialog from "./PrintDialog.svelte";
 import QuickPrint from "./QuickPrint.svelte";
 import { printDialogText } from "$/locale/print_dialog";
-import type { FabricJson } from "$/types";
+import type { PaperArt } from "$/utils/preprint";
+import type { FabricJson, LabelProps } from "$/types";
 import { AppPrintError, type PrintFailure } from "$/utils/print_failure";
 
 vi.mock("$/printer", async () => {
@@ -188,7 +189,8 @@ function openClassDialog(
   batchEnabled = true,
   returnFocusTo?: HTMLButtonElement,
   overrides: {
-    labelProps?: { size: { width: number; height: number }; dpmm: number; printDirection: "left" | "top" };
+    labelProps?: LabelProps;
+    getPaperArt?: () => PaperArt | undefined;
     dpmm?: number;
   } = {},
 ) {
@@ -199,6 +201,7 @@ function openClassDialog(
       open: true,
       returnFocusTo,
       getCanvasJson: () => canvasJson,
+      getPaperArt: overrides.getPaperArt,
       labelProps: overrides.labelProps ?? { size: { width: 240, height: 96 }, dpmm: 8, printDirection: "left" },
       dpmm: overrides.dpmm ?? 8,
       batchEnabled,
@@ -233,6 +236,147 @@ function changeStart() {
   input.value = "2";
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
+
+describe("preprinted paper in print preview", () => {
+  const paper: LabelProps = {
+    size: { width: 240, height: 96 }, dpmm: 8, printDirection: "top",
+    preprint: { name: "Stock", version: 1, shape: "rect", cornerRadiusMm: 0, widthMm: 30, heightMm: 12,
+      pixelWidth: 240, pixelHeight: 96, source: "paper.png", edge: "original", checksum: "12345678" },
+  };
+  const art = { checksum: "12345678", image: new Image(), png: "preview-only-png" };
+  const toggle = () => document.querySelector<HTMLInputElement>(".artwork-toggle input")!;
+  const artwork = () => document.querySelector<HTMLCanvasElement>(".preview-artwork")!;
+  const blank = () => document.querySelector<HTMLCanvasElement>(".preview-blank")!;
+
+  function setup(batch: boolean, labelProps = paper) {
+    const ink = { drawImage: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn(), putImageData: vi.fn() };
+    const brush = () => ({ drawImage: vi.fn(), scale: vi.fn(), translate: vi.fn(), rotate: vi.fn(),
+      save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+      roundRect: vi.fn(), fill: vi.fn(), fillRect: vi.fn() });
+    const layer = brush(), white = brush();
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(function (this: HTMLCanvasElement) {
+      return (this.matches(".preview-artwork") ? layer : this.matches(".preview-blank") ? white : ink) as unknown as CanvasRenderingContext2D;
+    });
+    nextRenderSize = labelProps.size;
+    openClassDialog(positiveCsv, printDialogText.en, undefined, batch, undefined,
+      { labelProps, getPaperArt: () => art });
+    return { ink, layer, white };
+  }
+
+  it.each([true, false])("keeps artwork out of the published raster and job (batch %s)", async batch => {
+    const { ink, layer } = setup(batch);
+    await finishPreview();
+    expect(toggle().checked).toBe(true);
+    expect(artwork().hidden).toBe(false);
+    expect(layer.drawImage).toHaveBeenCalledWith(art.image, -120, -48, 240, 96);
+    expect(ink.drawImage).toHaveBeenCalledExactlyOnceWith(expect.any(HTMLCanvasElement), 0, 0);
+    const count = renders.length;
+    toggle().click();
+    flushSync();
+    expect(artwork().hidden).toBe(true);
+    expect(renders.length).toBe(count);
+    if (batch) {
+      document.querySelector<HTMLButtonElement>(".row-nav button:last-child")!.click();
+      flushSync();
+      await finishPreview();
+      expect(toggle().checked).toBe(false);
+      expect(artwork().hidden).toBe(true);
+      toggle().click();
+      flushSync();
+    }
+    expect(send().disabled).toBe(false);
+    send().click();
+    const calls = batch ? vi.mocked(printBatch).mock.calls : vi.mocked(printLabel).mock.calls;
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].objects).toEqual([]);
+    expect(JSON.stringify(calls[0])).not.toContain(art.png);
+    expect(calls[0][1]).toEqual(vi.mocked(renderPrintCanvas).mock.lastCall![1]);
+    expect(ink.drawImage.mock.calls.every(([frame]) => frame instanceof HTMLCanvasElement)).toBe(true);
+  });
+
+  it("shows the original edge alone and uses the editor outline only for the blank view", async () => {
+    const { layer, white } = setup(false, { ...paper, shape: "rounded_rect",
+      preprint: { ...paper.preprint!, shape: "rounded_rect", cornerRadiusMm: 1.5 } });
+    await finishPreview();
+    expect(layer.drawImage).toHaveBeenCalledWith(art.image, -120, -48, 240, 96);
+    expect(layer.fill).not.toHaveBeenCalled();
+    expect(layer.fillRect).not.toHaveBeenCalled();
+    expect(layer.clip).not.toHaveBeenCalled();
+    expect(white.roundRect).toHaveBeenCalledWith(0, 0, 240, 96, 12);
+    expect(white.drawImage).not.toHaveBeenCalled();
+    expect(blank().hidden).toBe(true);
+    const info = toggle().closest("figcaption")!;
+    expect(info.querySelector(".preview-caption")?.nextElementSibling).toBe(toggle().parentElement);
+    expect(toggle().closest("label")?.textContent?.trim()).toBe("Show artwork");
+    toggle().click();
+    flushSync();
+    expect(blank().hidden).toBe(false);
+    expect(artwork().hidden).toBe(true);
+    classDialog!.$set({ labelProps: paper });
+    flushSync();
+    await finishPreview();
+    expect(white.rect).toHaveBeenCalledWith(0, 0, 240, 96);
+  });
+
+  it("uses the whole rounded cable body after the left tail, without rounding the tail", async () => {
+    const { layer, white } = setup(false, { ...paper, shape: "rounded_rect", paperTurns: 2, tailPos: "left", split: "horizontal",
+      preprint: { ...paper.preprint!, shape: "rounded_rect", cornerRadiusMm: 1.5, version: 3,
+        cable: { tailSide: "right", artwork: "body", tailMm: 10, foldMm: 6, fold: "horizontal", printedFold: true } },
+    });
+    nextRenderSize = { width: 320, height: 96 };
+    await finishPreview();
+    expect(white.translate).toHaveBeenCalledWith(80, 0);
+    expect(white.roundRect).toHaveBeenCalledWith(0, 0, 240, 96, 12);
+    expect(layer.rect).toHaveBeenCalledWith(0, 0, 320, 96);
+    expect(layer.rect).toHaveBeenCalledWith(80, 0, 240, 96);
+    expect(layer.fill).toHaveBeenCalledWith("evenodd");
+  });
+
+  it("uses the editor clip for a manually rounded image", async () => {
+    const { layer } = setup(false, { ...paper, shape: "rounded_rect",
+      preprint: { ...paper.preprint!, shape: "rounded_rect", edge: "manual", cornerRadiusMm: 1.5 } });
+    await finishPreview();
+    expect(layer.roundRect).toHaveBeenCalledWith(-120, -48, 240, 96, 12);
+    expect(layer.clip).toHaveBeenCalledOnce();
+    expect(layer.drawImage).toHaveBeenCalledWith(art.image, -120, -48, 240, 96);
+  });
+
+  it("resets on reopening and never carries artwork onto ordinary paper", async () => {
+    setup(false);
+    await finishPreview();
+    toggle().click();
+    flushSync();
+    classDialog!.$set({ open: false });
+    flushSync();
+    classDialog!.$set({ open: true });
+    flushSync();
+    await finishPreview();
+    expect(toggle().checked).toBe(true);
+    classDialog!.$set({ labelProps: { ...paper, preprint: undefined } });
+    flushSync();
+    expect(artwork()).toBeNull();
+    expect(blank()).toBeNull();
+    expect(toggle()).toBeNull();
+  });
+
+  it("fits a rotated cable body after the left tail and clips away head warnings", async () => {
+    const { layer } = setup(false, {
+      ...paper, paperTurns: 2, tailPos: "left", split: "horizontal",
+      preprint: { ...paper.preprint!, version: 3, pixelWidth: 320,
+        cable: { tailSide: "right", artwork: "unfolded", tailMm: 10, foldMm: 6, fold: "horizontal", printedFold: true } },
+    });
+    mockDevice.set(readOutputDevice(true, false, 1, {
+      printheadWidth: 304, capabilities: { printheadDpi: 203 },
+    } as unknown as NonNullable<Parameters<typeof readOutputDevice>[3]>, undefined));
+    flushSync();
+    nextRenderSize = { width: 304, height: 96 };
+    await finishPreview();
+    expect(layer.rect).toHaveBeenCalledWith(8, 0, 304, 96);
+    expect(layer.translate).toHaveBeenCalledWith(80, 0);
+    expect(layer.rotate).toHaveBeenCalledWith(Math.PI);
+    expect(layer.drawImage).toHaveBeenCalledWith(art.image, 0, 0, 240, 96, -120, -48, 240, 96);
+  });
+});
 
 describe("advanced after-connect auto print", () => {
   it("sends one single label through the normal path ignoring legacy global preferences", async () => {

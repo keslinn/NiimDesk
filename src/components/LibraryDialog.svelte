@@ -120,6 +120,36 @@
    *  number are the actual stored records read for this export. */
   type ExportAllNotice = { count: number; skipped: number } | { empty: true; skipped: number };
 
+  // Keep the saved thumbnail visible until its replacement is ready. Queue
+  // only visible cards so opening a large library never loads every scene.
+  let previewQueue = Promise.resolve();
+  function sharpenCard(node: HTMLImageElement, template: LoadedLabelTemplate) {
+    if (typeof IntersectionObserver === "undefined") return;
+    let visible = false;
+    let queued = false;
+    const observer = new IntersectionObserver(entries => {
+      visible = entries[entries.length - 1].isIntersecting;
+      if (!visible || queued) return;
+      queued = true;
+      previewQueue = previewQueue.then(async () => {
+        if (!visible) { queued = false; return; }
+        observer.disconnect();
+        try {
+          const { canvas, label, fonts, preprintPng } = template;
+          const src = await FileUtils.libraryThumbnail($state.snapshot({ canvas, label, fonts, preprintPng }));
+          if (src && visible) {
+            node.src = src;
+            node.hidden = false;
+          }
+        } catch {
+          // A damaged resource must not prevent opening the saved label.
+        }
+      });
+    });
+    observer.observe(node);
+    return { destroy() { visible = false; observer.disconnect(); } };
+  }
+
   let cards = $state<LoadedLabelTemplate[]>([]);
   let sortOverride = $state<SavedLabelsSortMode | null>(null);
   let sortStorageFailed = $state(false);
@@ -903,8 +933,8 @@
                 aria-label={labels.loadAria(cardTitle)}
               >
                 {#if tpl.thumbnailBase64}
-                  {#key tpl.thumbnailBase64}
-                    <img src={tpl.thumbnailBase64} alt={cardTitle} onerror={e => e.currentTarget.setAttribute("hidden", "")} />
+                  {#key tpl}
+                    <img use:sharpenCard={tpl} src={tpl.thumbnailBase64} alt={cardTitle} onerror={e => e.currentTarget.setAttribute("hidden", "")} />
                   {/key}
                 {/if}
                 <span class="nothumb">{labels.noPreview}</span>
@@ -1316,7 +1346,7 @@
     padding: 10px;
   }
 
-  /* Retain the stored bitmap and its paper ratio, even on narrow cards. */
+  /* Retain the paper ratio, even on narrow cards. */
   .thumb img {
     width: 100%;
     height: 100%;

@@ -1,3 +1,4 @@
+import { decodePaperArt, paintPreprint } from "./preprint";
 import { portableLabel, readPortableLabel } from "./paper_file";
 import { transferColumnHistory } from "./column_binding_history";
 import * as fabric from "fabric";
@@ -19,12 +20,13 @@ import PaperTable, { InvalidPaperTableError } from "$/fabric-object/paper_table"
 import { CustomCanvas, renderCablePlacement } from "$/fabric-object/custom_canvas";
 import type { LayerObject } from "./layer_utils";
 import { CanvasUtils } from "$/utils/canvas_utils";
+import { inspectPdfObjects } from "./pdf_output";
 import { paperScope } from "$/utils/paper_scope";
 import { restoreDash } from "$/utils/vector_shape";
 import { prepareImageToneForObjects } from "$/utils/image_edit";
-import { csvData, userFonts } from "$/stores";
+import { csvData, loadedFontFamilies, userFonts } from "$/stores";
 import { get } from "svelte/store";
-import { fontsUsedByCanvas } from "$/utils/font_utils";
+import { availableFontKeys, fontsUsedByCanvas, missingFontFamilies } from "$/utils/font_utils";
 import { fingerprintText } from "$/utils/document_state";
 import {
   sanitizePresetFilename,
@@ -307,6 +309,65 @@ export class FileUtils {
       fallbackFilename,
       FileUtils.downloadBase64Web,
     );
+  }
+
+  /** The library passes a detached copy. This larger PNG is only for display. */
+  static async libraryThumbnail(
+    tpl: Pick<ExportedLabelTemplate, "label" | "canvas" | "fonts" | "preprintPng">,
+  ): Promise<string | undefined> {
+    const { label, canvas: state, preprintPng } = tpl;
+    const { width, height } = label.size;
+    // Supersample the 72 CSS px card for HiDPI screens, bounding long stock.
+    const scale = Math.min(4 * 72 / height, 4 * 192 / width);
+    if (width * scale < 1 || height * scale < 1) return;
+    if (!state.objects.length && !label.preprint) return;
+    // Keep the existing image if opening a card would require installing a
+    // font, or allocating a very large interactive backing store.
+    if (state.objects.length) {
+      if (width * height > 4_000_000) return;
+      // The archive stores the selected page's thumbnail, but not its active
+      // page ID. Replaying all page layers would show the last page instead.
+      const pdf = inspectPdfObjects(state.objects, { fingerprint: false });
+      if (pdf.pages.length > 1 || pdf.issues.length) return;
+      if (tpl.fonts?.some(font => !get(userFonts).some(local =>
+        local.family === font.family && local.gzippedDataB64 === font.gzippedDataB64))) return;
+      if (missingFontFamilies(state, availableFontKeys(get(loadedFontFamilies))).length) return;
+    }
+
+    const art = label.preprint && preprintPng ? await decodePaperArt(label.preprint, preprintPng) : undefined;
+    if (label.preprint && !art) return;
+    if (!state.objects.length && label.preprint && art) {
+      const surface = document.createElement("canvas");
+      surface.width = Math.round(width * scale);
+      surface.height = Math.round(height * scale);
+      const ctx = surface.getContext("2d");
+      if (!ctx) return;
+      paintPreprint(ctx, label.preprint, art.image, surface.width, surface.height, label.paperTurns, label.dpmm * scale);
+      return surface.toDataURL("image/png");
+    }
+
+    const scene = new CustomCanvas(undefined, {
+      width, height, enableRetinaScaling: false, renderOnAddRemove: false,
+    });
+    try {
+      scene.setLabelProps(label);
+      if (art) scene.setPaperArt(art);
+      await FileUtils.loadCanvasState(scene, state);
+      CanvasUtils.restoreDocumentLayout(scene, state, "file");
+      await CanvasUtils.ensureCanvasFonts(scene);
+      const crop = scene.getLabelCrop();
+      const surface = scene.toCanvasElementWithObjects(scale, crop, []);
+      try {
+        if (shapeNeedsPaperMask(label)) maskThumbnailToPaper(scene, surface, crop, scale);
+        return surface.toDataURL("image/png");
+      } finally {
+        surface.width = surface.height = 0;
+      }
+    } finally {
+      // No editor frame should run against the released thumbnail canvas.
+      scene.cancelRequestedRender();
+      await scene.dispose();
+    }
   }
 
   static makeExportedLabel(

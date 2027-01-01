@@ -7799,6 +7799,7 @@
     autoPrintStartRevision={printDialogAutoPrintBaseline}
     canvasRevision={rev}
     getCanvasJson={getPrintCanvasJson}
+    getPaperArt={() => canvas?.getPaperArt()}
     getDateNumbers={() => hasOutsidePaper
       ? new Map(calendarEntries(canvas?.getObjects() ?? []).flatMap(({ config, number }) =>
           config ? [[config.id, number] as const] : []))

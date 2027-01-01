@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fabric from "fabric";
+import { FileUtils } from "$/utils/file_utils";
 import { configureFabric } from "$/defaults";
 import { CustomCanvas } from "$/fabric-object/custom_canvas";
-import type { LabelProps } from "$/types";
+import type { FabricJson, LabelProps } from "$/types";
 
 const label = (patch: Partial<LabelProps> = {}): LabelProps => ({
   printDirection: "left",
@@ -79,6 +80,50 @@ const stateOf = (canvas: CustomCanvas) => ({
   height: canvas.height,
   retina: canvas.enableRetinaScaling,
   skipControlsDrawing: (canvas as unknown as { skipControlsDrawing: boolean }).skipControlsDrawing,
+});
+
+describe("library display thumbnails", () => {
+  it("paints saved objects on an isolated high-resolution surface and disposes the scene", async () => {
+    const state = { version: fabric.version, objects: [rect(20, 12, "red").toObject()] } as unknown as FabricJson;
+    const cancel = vi.spyOn(CustomCanvas.prototype, "cancelRequestedRender");
+    const dispose = vi.spyOn(CustomCanvas.prototype, "dispose");
+    const sizes: number[][] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockImplementation(function (this: HTMLCanvasElement, format) {
+      expect(format).toBe("image/png");
+      sizes.push([this.width, this.height]);
+      return "data:image/png;base64,AAAA";
+    });
+    const source = { canvas: state, label: label({ split: "none" }) };
+    const result = await FileUtils.libraryThumbnail(source);
+    expect(result).toBe("data:image/png;base64,AAAA");
+    expect(sizes).toEqual([[720, 288]]);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledBefore(dispose);
+  });
+
+  it("retains the stored page instead of overlaying multiple PDF pages in the library", async () => {
+    const objects = [1, 2].map(page => ({
+      type: "Image", labelDeskPdfPage: {
+        version: 1, pageId: "page-" + page, sourcePage: page, sourcePageCount: 2,
+        order: page, fileName: "two-pages.pdf", importId: "import-1",
+      },
+    }));
+    const canvas = { version: fabric.version, objects } as unknown as FabricJson;
+    const load = vi.spyOn(FileUtils, "loadCanvasState");
+    expect(await FileUtils.libraryThumbnail({ canvas, label: label() })).toBeUndefined();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("skips oversized scenes and unavailable embedded fonts before loading objects", async () => {
+    const canvas = { version: fabric.version, objects: [rect(20, 12, "red")] };
+    const load = vi.spyOn(FileUtils, "loadCanvasState");
+    const large = label({ size: { width: 4000, height: 2400 } });
+    expect(await FileUtils.libraryThumbnail({ canvas, label: large })).toBeUndefined();
+    expect(await FileUtils.libraryThumbnail({
+      canvas, label: label(), fonts: [{ family: "Uninstalled", mimeType: "font/woff2", gzippedDataB64: "AAAA" }],
+    })).toBeUndefined();
+    expect(load).not.toHaveBeenCalled();
+  });
 });
 
 describe("preprinted paper rendering", () => {
