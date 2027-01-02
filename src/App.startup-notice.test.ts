@@ -57,12 +57,7 @@ const noticeButton = () => notice()?.querySelector<HTMLButtonElement>(".startup-
 const undoButton = () => document.querySelector<HTMLButtonElement>(".undo-cluster .icon-btn:first-child")!;
 const redoButton = () => document.querySelector<HTMLButtonElement>(".undo-cluster .icon-btn:last-child")!;
 async function changeLocale(value: "zh_cn" | "en") {
-  const more = document.querySelector<HTMLButtonElement>(".topbar .menu-btn.more")!;
-  if (more.getAttribute("aria-expanded") !== "true") {
-    more.click();
-    await settle();
-  }
-  const language = document.querySelector<HTMLButtonElement>('[data-more="language"]')!;
+  const language = document.querySelector<HTMLButtonElement>(".topbar .menu-btn.locale-trigger")!;
   if (language.getAttribute("aria-expanded") !== "true") {
     language.click();
     await settle();

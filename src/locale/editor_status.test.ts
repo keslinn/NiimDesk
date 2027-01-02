@@ -46,18 +46,15 @@ describe("editor status resources", () => {
     }
   });
 
-  it("keeps real values, states and shortcut keys while translating the operations", () => {
+  it("keeps real values and states while translating the operations", () => {
     const zh = editorStatusText.zh_cn;
     const en = editorStatusText.en;
 
-    // The displayed zoom value and the shortcuts handled by App.svelte stay
-    // byte-for-byte the same in both languages.
-    expect(zh.actualSize).toBe("100%");
-    expect(en.actualSize).toBe("100%");
-    expect(zh.zoomToFitTitle).toContain("Ctrl+0");
-    expect(en.zoomToFitTitle).toContain("Ctrl+0");
-    expect(zh.actualSizeTitle).toContain("Ctrl+1");
-    expect(en.actualSizeTitle).toContain("Ctrl+1");
+    for (const labels of [zh, en]) expect(labels.actualSize).toBe("100%");
+    expect(zh.zoomToFitTitle).toBe("适应窗口");
+    expect(en.zoomToFitTitle).toBe("Zoom to fit");
+    expect(zh.actualSizeTitle).toBe("实际大小");
+    expect(en.actualSizeTitle).toBe("Actual size");
 
     // The grid step is a real editing value, not a translatable number.
     expect(zh.gridSnap(true)).toContain("5");

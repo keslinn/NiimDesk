@@ -1,5 +1,5 @@
 // Employee-facing text of the editor's zoom cluster and bottom status bar.
-// The visible symbols (`−`/`+`, `100%`), document DPI and shortcut keys are
+// The visible symbols (`−`/`+`, `100%`) and document DPI are
 // technical values and stay unchanged in both languages. Only the operation
 // names, state words and accessible names follow the live interface language.
 // None of these strings are stored in a label or change canvas behavior.
@@ -41,9 +41,9 @@ export const editorStatusText = {
     zoomIn: "放大",
     zoomInTitle: "放大画布",
     zoomToFit: "适应窗口",
-    zoomToFitTitle: "适应窗口 (Ctrl+0)",
+    zoomToFitTitle: "适应窗口",
     actualSize: "100%",
-    actualSizeTitle: "实际大小 (Ctrl+1)",
+    actualSizeTitle: "实际大小",
     gridCaption: "网格吸附",
     gridSnapName: "5 像素网格吸附",
     gridSnap: (on) => `5 像素网格吸附：${on ? "开" : "关"}`,
@@ -69,9 +69,9 @@ export const editorStatusText = {
     zoomIn: "Zoom in",
     zoomInTitle: "Zoom in",
     zoomToFit: "Fit",
-    zoomToFitTitle: "Zoom to fit (Ctrl+0)",
+    zoomToFitTitle: "Zoom to fit",
     actualSize: "100%",
-    actualSizeTitle: "Actual size (Ctrl+1)",
+    actualSizeTitle: "Actual size",
     gridCaption: "Grid snap",
     gridSnapName: "5 px grid snap",
     gridSnap: (on) => `GRID 5 PX · SNAP ${on ? "ON" : "OFF"}`,

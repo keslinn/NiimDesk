@@ -8,7 +8,7 @@ export const browserWarningText = {
     transferSteps: [
       "换地址后，原地址的标签库不会自动转移。要带上批量数据，请先在当前地址打开「数据源」，勾选「启用批量打印」。从 Excel 导入的数据也适用。",
       "打开「标签库」，选择「导出当前标签 → 导出 JSON」。如果出现附件选项，按需勾选批量数据和自定义字体，再点击「导出 JSON」。",
-      "确认文件已保存。到新地址的「标签库」选择「导入 JSON」。",
+      "确认文件已保存。到新地址的「标签库」选择「导入标签」。",
     ],
     paperScope: "完全在纸面外的临时元素不会随标签导出。",
     dismissInsecureContext: "关闭需要受信任 HTTPS 地址的连接提示",
@@ -32,7 +32,7 @@ export const browserWarningText = {
     transferSteps: [
       "Your library does not move automatically to a new address. To take batch data with you, open Data source at the current address and select “Enable batch printing”. This also applies to data imported from Excel.",
       "In Library, choose Export current label → Export JSON. If attachment options appear, select any batch data and custom fonts you need, then click Export JSON.",
-      "Check that the file was saved. At the new address, open Library and choose Import JSON.",
+      "Check that the file was saved. At the new address, open Library and choose Import label.",
     ],
     paperScope: "Temporary objects entirely outside the paper are excluded from the export.",
     dismissInsecureContext: "Dismiss trusted HTTPS connection notice",

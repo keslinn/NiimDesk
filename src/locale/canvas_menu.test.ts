@@ -11,20 +11,7 @@ describe("canvas menu resources", () => {
     for (const locale of ["zh_cn", "en"] as const) {
       const labels: CanvasMenuLabels = canvasMenuText[locale];
       for (const key of visibleKeys) expect(labels[key].trim(), `${locale}.${key}`).not.toBe("");
-      const ariaForShortcut = {
-        copyAria: "copy",
-        cutAria: "cut",
-        pasteAria: "paste",
-        duplicateAria: "duplicate",
-        groupAria: "group",
-        ungroupAria: "ungroup",
-        deleteAria: "delete",
-      } as const;
-      for (const [ariaKey, shortcutKey] of Object.entries(ariaForShortcut)) {
-        expect(labels[ariaKey as keyof typeof ariaForShortcut], `${locale}.${ariaKey}`).toContain(
-          labels.shortcutKeys[shortcutKey],
-        );
-      }
+      for (const key of visibleKeys) expect(labels[key], key).not.toMatch(/Ctrl|⌘|Cmd|Del\b/);
       expect(labels.menuLabel.trim()).not.toBe("");
     }
   });

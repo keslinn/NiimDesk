@@ -28,6 +28,7 @@
 
   let menuEl = $state<HTMLDivElement>();
   let menuHeight = $state(420);
+  let menuWidth = $state(136);
   let opened = false;
   let previousFocus: HTMLElement | null = null;
   const act = (callback: () => void) => { callback(); onClose(); };
@@ -79,12 +80,7 @@
     });
   });
 
-  // Only direction/navigation keys, Escape and Tab are consumed here; they
-  // must not nudge the artwork behind the open menu. The shortcuts shown by
-  // the menu stay with the editor's single existing keyboard implementation,
-  // so an enabled Ctrl+D (or Delete and the history keys) still works while
-  // focus sits on a menu item. Tab stays inside the open menu rather than
-  // moving to the covered editor.
+  // Menu navigation must not move the artwork underneath.
   function handleKeydown(event: KeyboardEvent) {
     const menu = menuEl;
     if (!menu) return;
@@ -129,25 +125,26 @@
       tabindex="-1"
       bind:this={menuEl}
       bind:offsetHeight={menuHeight}
-      style={`left:${Math.max(4, Math.min(x, window.innerWidth - 215))}px;top:${Math.max(4, Math.min(y, window.innerHeight - menuHeight - 4))}px`}
+      bind:offsetWidth={menuWidth}
+      style={`left:${Math.max(4, Math.min(x, window.innerWidth - menuWidth - 4))}px;top:${Math.max(4, Math.min(y, window.innerHeight - menuHeight - 4))}px`}
       onclick={(event) => event.stopPropagation()}
       onkeydown={handleKeydown}
     >
-      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.copyAria} onclick={() => act(onCopy)}>{labels.copy} <kbd aria-hidden="true">{labels.shortcutKeys.copy}</kbd></button>
-      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.cutAria} onclick={() => act(onCut)}>{labels.cut} <kbd aria-hidden="true">{labels.shortcutKeys.cut}</kbd></button>
-      <button type="button" role="menuitem" aria-label={labels.pasteAria} onclick={() => act(onPaste)}>{labels.paste} <kbd aria-hidden="true">{labels.shortcutKeys.paste}</kbd></button>
+      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.copy} onclick={() => act(onCopy)}>{labels.copy}</button>
+      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.cut} onclick={() => act(onCut)}>{labels.cut}</button>
+      <button type="button" role="menuitem" aria-label={labels.paste} onclick={() => act(onPaste)}>{labels.paste}</button>
       {#if canPasteInternal}
         <button type="button" role="menuitem" aria-label={pasteInternalLabel} onclick={() => act(onPasteInternal)}>{pasteInternalLabel}</button>
       {/if}
-      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.duplicateAria} onclick={() => act(onDuplicate)}>{labels.duplicate} <kbd aria-hidden="true">{labels.shortcutKeys.duplicate}</kbd></button>
+      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.duplicate} onclick={() => act(onDuplicate)}>{labels.duplicate}</button>
       <hr />
-      <button type="button" role="menuitem" disabled={!canGroup} aria-label={labels.groupAria} onclick={() => act(onGroup)}>{labels.group} <kbd aria-hidden="true">{labels.shortcutKeys.group}</kbd></button>
-      <button type="button" role="menuitem" disabled={!canUngroup} aria-label={labels.ungroupAria} onclick={() => act(onUngroup)}>{labels.ungroup} <kbd aria-hidden="true">{labels.shortcutKeys.ungroup}</kbd></button>
-      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.frontAria} onclick={() => act(onFront)}>{labels.front}</button>
-      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.backAria} onclick={() => act(onBack)}>{labels.back}</button>
+      <button type="button" role="menuitem" disabled={!canGroup} aria-label={labels.group} onclick={() => act(onGroup)}>{labels.group}</button>
+      <button type="button" role="menuitem" disabled={!canUngroup} aria-label={labels.ungroup} onclick={() => act(onUngroup)}>{labels.ungroup}</button>
+      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.front} onclick={() => act(onFront)}>{labels.front}</button>
+      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.back} onclick={() => act(onBack)}>{labels.back}</button>
       <hr />
-      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.lockAria} onclick={() => act(onLock)}>{labels.lock}</button>
-      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.deleteAria} class="danger" onclick={() => act(onDelete)}>{labels.delete} <kbd aria-hidden="true">{labels.shortcutKeys.delete}</kbd></button>
+      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.lock} onclick={() => act(onLock)}>{labels.lock}</button>
+      <button type="button" role="menuitem" disabled={!hasSelection} aria-label={labels.delete} class="danger" onclick={() => act(onDelete)}>{labels.delete}</button>
     </div>
   </div>
 {/if}
@@ -156,7 +153,8 @@
   .scrim { position: fixed; inset: 0; z-index: 80; }
   .menu {
     position: fixed;
-    width: 204px;
+    width: max-content;
+    min-width: min(136px, 100vw - 8px);
     max-width: calc(100vw - 8px);
     max-height: calc(100dvh - 8px);
     overflow: auto;
@@ -169,7 +167,7 @@
   button {
     width: 100%;
     display: flex;
-    justify-content: space-between;
+    overflow-wrap: anywhere;
     border: 0;
     border-radius: 3px;
     background: transparent;
@@ -189,5 +187,4 @@
   button:disabled { opacity: 0.35; cursor: default; }
   button.danger { color: var(--red-2); }
   hr { border: 0; border-top: 1px solid var(--line); margin: 5px 2px; }
-  kbd { color: var(--ink-3); font: 9.5px var(--font-mono); }
 </style>

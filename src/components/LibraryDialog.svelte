@@ -33,6 +33,15 @@
   } from "$/utils/library_problems";
   import { LocalStoragePersistence, sameArchive, type ArchiveTarget, type DeleteLabelResult, type LoadedLabelTemplate } from "$/utils/persistence";
   import { FileUtils } from "$/utils/file_utils";
+  import {
+    focusRoving,
+    gridColumns,
+    gridStepIndex,
+    isArrowKey,
+    isPlainNavKey,
+  } from "$/utils/roving_nav";
+
+  export type LibraryImportResult = { kind: "paper" } | { kind: "list"; count: number };
 
   interface Props {
     open: boolean;
@@ -78,7 +87,7 @@
       | { status: "superseded" }
       | { status: "failed"; problem: LibraryProblem }
     >;
-    onImport: (paperOnly?: boolean) => void | Promise<number | void>;
+    onImport: () => void | Promise<LibraryImportResult | void>;
   }
 
   let {
@@ -151,6 +160,43 @@
   }
 
   let cards = $state<LoadedLabelTemplate[]>([]);
+  const cardKey = (tpl: LoadedLabelTemplate): string => tpl.id ?? `timestamp:${tpl.timestamp}`;
+  let currentCardKey = $state<string | null>(null);
+  let lastCardIndex = $state(0);
+  const currentCardIndex = $derived(
+    cards.findIndex(card => currentCardKey !== null && cardKey(card) === currentCardKey),
+  );
+  const ensureCurrentCard = (): number => {
+    if (cards.length === 0) {
+      currentCardKey = null;
+      lastCardIndex = 0;
+      return -1;
+    }
+    const found = currentCardKey === null
+      ? -1
+      : cards.findIndex(card => cardKey(card) === currentCardKey);
+    if (found >= 0) {
+      lastCardIndex = found;
+      return found;
+    }
+    const index = Math.min(Math.max(0, lastCardIndex), cards.length - 1);
+    currentCardKey = cardKey(cards[index]);
+    lastCardIndex = index;
+    return index;
+  };
+  const focusCard = (tpl: LoadedLabelTemplate) => {
+    const key = cardKey(tpl);
+    const index = cards.findIndex(card => cardKey(card) === key);
+    if (index < 0) return;
+    currentCardKey = key;
+    lastCardIndex = index;
+  };
+  const cardFallbackColumns = (): number => {
+    const width = typeof window !== "undefined" ? window.innerWidth : 1000;
+    if (width <= 390) return 1;
+    if (width <= 610) return 2;
+    return 3;
+  };
   let sortOverride = $state<SavedLabelsSortMode | null>(null);
   let sortStorageFailed = $state(false);
   const sortMode = $derived(
@@ -159,8 +205,7 @@
   let error = $state<DialogError | null>(null);
   let exportNotice = $state<NativeExportNotice | null>(null);
   let nativePngError = $state<NativeExportNotice | null>(null);
-  let importCount = $state<number | null>(null);
-  let paperImported = $state(false);
+  let importResult = $state<LibraryImportResult>();
   let importAttempt = 0;
   let exportAllNotice = $state<ExportAllNotice | null>(null);
   let exportAllBusy = $state(false);
@@ -182,7 +227,7 @@
   let usedSpaceLoaded = $state(false);
 
   const clearListNotices = () => {
-    importCount = null;
+    importResult = undefined;
     exportAllNotice = null;
   };
 
@@ -311,6 +356,8 @@
       exportAllNotice = null;
       exportAllBusy = false;
       usedSpaceLoaded = false;
+      currentCardKey = null;
+      lastCardIndex = 0;
       void refresh();
     } else {
       dialogGeneration++;
@@ -319,7 +366,7 @@
       menu = undefined;
       choice = undefined;
       moreLast = false;
-      importCount = null;
+      importResult = undefined;
       storageWarning = null;
       error = null;
       pngError = null;
@@ -331,6 +378,8 @@
       pngBusy = false;
       copyToken++;
       copyBusy = false;
+      currentCardKey = null;
+      lastCardIndex = 0;
     }
   });
 
@@ -347,6 +396,7 @@
       sortStorageFailed = true;
     }
     cards = sortSavedLabels(cards, next);
+    ensureCurrentCard();
   };
 
   // The usage figure is a convenience, not a precondition for the library.
@@ -368,12 +418,24 @@
   const refresh = async (preserveError = false) => {
     const token = ++refreshToken;
     const pending = pendingDeleteRefresh;
+    const hadCardFocus = open && document.activeElement instanceof HTMLElement &&
+      document.activeElement.closest(".dialog .grid > .card") !== null;
     if (!preserveError) error = null;
     try {
       const result = await LocalStoragePersistence.loadLabelsCoordinated();
       if (token !== refreshToken) return;
       if (reopenedDeleteError?.phase === "refresh") reopenedDeleteError = undefined;
       cards = sortSavedLabels(result.labels, sortMode);
+      const restoredIndex = ensureCurrentCard();
+      if (hadCardFocus && restoredIndex >= 0) {
+        void tick().then(() => {
+          if (token !== refreshToken || !open || blocked) return;
+          if (document.activeElement !== document.body) return;
+          const thumbs = document.querySelectorAll<HTMLButtonElement>(".dialog .grid > .card .thumb");
+          const thumb = thumbs[Math.min(restoredIndex, thumbs.length - 1)];
+          if (thumb && !thumb.disabled) focusRoving(thumb);
+        });
+      }
       migrationWarnings = result.migrationWarnings ?? [];
       storageWarning = result.storageWarning ?? null;
     } catch (e) {
@@ -393,6 +455,7 @@
       migrationWarnings = [];
       storageWarning = null;
       cards = [];
+      ensureCurrentCard();
     } finally {
       // A newer list request can supersede this one before the first read
       // after a committed deletion finishes. Only the winning read consumes it.
@@ -476,7 +539,12 @@
       await tick();
       if (active()) {
         const adjacent = bodyEl?.querySelectorAll<HTMLButtonElement>(".card .thumb");
-        restore = adjacent?.[Math.min(index, adjacent.length - 1)] ?? moreTrigger;
+        const nextIndex = adjacent && adjacent.length > 0 ? Math.min(index, adjacent.length - 1) : -1;
+        if (nextIndex >= 0 && cards[nextIndex]) {
+          currentCardKey = cardKey(cards[nextIndex]);
+          lastCardIndex = nextIndex;
+        }
+        restore = adjacent?.[nextIndex] ?? moreTrigger;
       }
     } catch (e) {
       if (active()) showError(caughtProblem(e, (detail) => ({ code: "delete-failed", detail })));
@@ -602,6 +670,7 @@
     }
 
     cards = sortSavedLabels(library.labels, sortMode);
+    ensureCurrentCard();
     migrationWarnings = library.migrationWarnings ?? [];
     storageWarning = library.storageWarning ?? null;
     const skipped = library.unreadable ?? 0;
@@ -660,20 +729,17 @@
     }
   };
 
-  const importLabel = async (paperOnly = false) => {
+  const importLabel = async () => {
     const generation = dialogGeneration;
     const attempt = ++importAttempt;
     const isActive = () => open && generation === dialogGeneration && attempt === importAttempt;
     clearListNotices();
     error = null;
     try {
-      const count = await (paperOnly ? onImport(true) : onImport());
-      if (isActive() && typeof count === "number") {
+      const result = await onImport();
+      if (isActive() && result) {
         await refresh();
-        if (isActive()) {
-          paperImported = paperOnly;
-          importCount = count;
-        }
+        if (isActive()) importResult = result;
       }
     } catch (caught) {
       if (!isActive()) return;
@@ -737,6 +803,30 @@
     event.preventDefault();
     const next = ((index < 0 ? (offsets[event.key] > 0 ? -1 : 0) : index) + offsets[event.key] + buttons.length) % buttons.length;
     buttons[next].focus();
+  }
+
+  function cardKeys(event: KeyboardEvent) {
+    if (!open || blocked || choice || menu) return;
+    if (!isPlainNavKey(event) || !isArrowKey(event.key)) return;
+    const current = event.currentTarget as HTMLButtonElement;
+    const currentCard = current.closest<HTMLElement>(".card");
+    const group = currentCard?.parentElement;
+    if (!currentCard || !group || !group.classList.contains("grid")) return;
+    const cardElements = [...group.querySelectorAll<HTMLElement>(".card")];
+    const index = cardElements.indexOf(currentCard);
+    if (index < 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const columns = gridColumns(cardElements, cardFallbackColumns());
+    const next = gridStepIndex(index, event.key, columns, cardElements.length);
+    if (next === null) return;
+    const thumb = cardElements[next].querySelector<HTMLButtonElement>(".thumb");
+    if (!thumb || thumb.disabled) return;
+    if (cards[next]) {
+      currentCardKey = cardKey(cards[next]);
+      lastCardIndex = next;
+    }
+    focusRoving(thumb);
   }
 
   function runMoreAction(action: () => void) {
@@ -816,9 +906,7 @@
 
       <div class="body" bind:this={bodyEl} tabindex="-1">
         <div class="io-row">
-          <button class="btn io" title={labels.importHint} onclick={() => importLabel()}>{labels.importJson}</button>
-          <button class="btn io" data-import-paper title={labels.importPaperHint}
-            onclick={() => importLabel(true)}>{labels.importPaper}</button>
+          <button class="btn io" title={labels.importHint} onclick={importLabel}>{labels.importLabel}</button>
           <button class="btn io export-trigger" bind:this={exportTrigger} type="button"
             aria-haspopup="menu" aria-expanded={menu === "export"}
             aria-controls={menu === "export" ? "library-export-menu" : undefined}
@@ -878,8 +966,10 @@
             {/if}
           </div>
         {/if}
-        {#if importCount !== null}
-          <div class="notice" role="status">{paperImported ? labels.paperImported : labels.listImported(importCount)}</div>
+        {#if importResult}
+          <div class="notice" role="status">
+            {importResult.kind === "paper" ? labels.paperImported : labels.listImported(importResult.count)}
+          </div>
         {/if}
         {#if copyNotice}
           <div class="notice" role="status">{labels.notice("link-copied")}</div>
@@ -923,12 +1013,15 @@
         {/if}
 
         <div class="grid">
-          {#each cards as tpl (tpl.id ?? tpl.timestamp)}
+          {#each cards as tpl, index (tpl.id ?? tpl.timestamp)}
             {@const cardTitle = tpl.title || labels.untitled}
-            <div class="card">
+            <div class="card" data-card-key={cardKey(tpl)}>
               <button
                 class="thumb"
-                onclick={() => load(tpl)}
+                tabindex={index === currentCardIndex ? 0 : -1}
+                onfocus={() => focusCard(tpl)}
+                onkeydown={cardKeys}
+                onclick={() => { focusCard(tpl); load(tpl); }}
                 title={labels.loadAria(cardTitle)}
                 aria-label={labels.loadAria(cardTitle)}
               >
@@ -960,15 +1053,21 @@
               <div class="card-actions">
                 <button
                   class="backup"
+                  tabindex={index === currentCardIndex ? 0 : -1}
+                  onfocus={() => focusCard(tpl)}
+                  onkeydown={cardKeys}
                   title={labels.backupDescription}
                   aria-label={labels.backupAria(cardTitle)}
-                  onclick={() => backup(tpl)}
+                  onclick={() => { focusCard(tpl); backup(tpl); }}
                 >{labels.backup}</button>
                 <button
                   class="del"
+                  tabindex={index === currentCardIndex ? 0 : -1}
+                  onfocus={() => focusCard(tpl)}
+                  onkeydown={cardKeys}
                   title={labels.deleteAria(cardTitle)}
                   aria-label={labels.deleteAria(cardTitle)}
-                  onclick={event => remove(tpl, event.currentTarget)}
+                  onclick={event => { focusCard(tpl); remove(tpl, event.currentTarget); }}
                   disabled={deleting}
                 ><ControlIcon name="delete" size={16} /></button>
               </div>
@@ -1308,6 +1407,13 @@
     background: var(--paper);
     color: var(--ink);
     font: 12px var(--font-ui);
+  }
+
+  /* The desktop picker follows the trigger width. Keep room for the
+     longest option and its checkmark, even when a short date is selected. */
+  @media (width > 768px) {
+    .sort-row select { min-width: 10.5em; }
+    .sort-row select:lang(en) { min-width: 12.5em; }
   }
 
   .sort-row select:focus {

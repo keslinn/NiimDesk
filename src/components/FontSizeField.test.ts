@@ -140,6 +140,31 @@ describe("shared font size field", () => {
     expect(other.onSubmit).not.toHaveBeenCalled();
   });
 
+  it("leaves composing keys and modified commands out of the font size adjustment", async () => {
+    const { input, onSubmit } = mountField({ valuePx: 32, dpmm: 8 });
+    input.focus();
+    for (const init of [
+      { key: "Enter", keyCode: 229 }, { key: "ArrowUp", isComposing: true },
+      { key: "ArrowUp", ctrlKey: true }, { key: "ArrowDown", metaKey: true }, { key: "Enter", altKey: true },
+    ]) {
+      const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+      input.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    await tick();
+    expect(input.readOnly).toBe(true);
+    expect(input.value).toBe("11.34");
+    expect(onSubmit).not.toHaveBeenCalled();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await tick();
+    expect(input.readOnly).toBe(false);
+    const arrow = new KeyboardEvent("keydown", { key: "ArrowUp", ctrlKey: true, bubbles: true, cancelable: true });
+    input.dispatchEvent(arrow);
+    expect(arrow.defaultPrevented).toBe(true);
+    expect(input.value).toBe("11.34");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("commits only valid, visibly changed point input and keeps pixel precision", async () => {
     const { input, onSubmit } = mountField({ valuePx: 32, dpmm: 8, maxPx: 999 });
     await setInput(input, "50.5");
@@ -165,7 +190,7 @@ describe("shared font size field", () => {
     expect(input.value).toBe("50.5");
 
     input.focus();
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true, cancelable: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     await tick();
     expect(input.readOnly).toBe(false);
     input.value = "20";
@@ -502,7 +527,7 @@ describe("shared font size field", () => {
     expect(field.onSubmit).toHaveBeenCalledTimes(2);
   });
 
-  it("lays out separate rounded minus/plus buttons and the fitted value+arrow box in tab order", () => {
+  it("lays out separate rounded minus/plus buttons outside the tab order and keeps the value and preset trigger tabbable", () => {
     const field = mountField({ valuePx: pixelsForPoints(50, 8), dpmm: 8, maxPx: 999 });
     const controls = [...field.root.children];
     expect(controls).toHaveLength(2);
@@ -525,9 +550,13 @@ describe("shared font size field", () => {
     expect(field.decrement.querySelector('svg[data-hugeicon="minus"]')).toBeTruthy();
     expect(field.increment.querySelector('svg[data-hugeicon="plus"]')).toBeTruthy();
     expect(field.trigger.querySelector('svg[data-hugeicon="down"]')).toBeTruthy();
+    expect(field.decrement.tabIndex).toBe(-1);
+    expect(field.increment.tabIndex).toBe(-1);
+    expect(field.decrement.getAttribute("aria-label")).toBe(propsPanelText.en.text.fontSizeDecrease);
+    expect(field.increment.getAttribute("aria-label")).toBe(propsPanelText.en.text.fontSizeIncrease);
     const focusables = [...field.root.querySelectorAll<HTMLElement>("button, input")]
       .filter((element) => !(element as HTMLButtonElement | HTMLInputElement).disabled && element.tabIndex >= 0);
-    expect(focusables).toEqual([field.decrement, field.increment, field.input, field.trigger]);
+    expect(focusables).toEqual([field.input, field.trigger]);
 
     const source = readFileSync("src/components/FontSizeField.svelte", "utf8");
     const style = source.slice(source.indexOf("<style>"), source.indexOf("</style>"));
@@ -1088,7 +1117,7 @@ describe("shared font size field", () => {
     expect(measured.input.style.width).toBe("31.25px");
   });
 
-  it("enters editing with F2, Enter and number double-click, selects all and keeps editing clicks inside the input", async () => {
+  it("enters editing with Enter and number double-click, selects all and keeps editing clicks inside the input", async () => {
     const field = mountField({ valuePx: pixelsForPoints(50, 8), dpmm: 8, maxPx: 999 });
     const select = vi.spyOn(field.input, "select").mockImplementation(() => {});
     const primaryDouble = () => field.input.dispatchEvent(
@@ -1128,11 +1157,18 @@ describe("shared font size field", () => {
     expect(field.input.value).toBe("50");
     expect(field.onSubmit).not.toHaveBeenCalled();
 
-    // F2 selects the display value; Enter commits the typed draft and
+    const f2 = new KeyboardEvent("keydown", { key: "F2", bubbles: true, cancelable: true });
+    field.input.focus();
+    field.input.dispatchEvent(f2);
+    await tick();
+    expect(f2.defaultPrevented).toBe(false);
+    expect(field.input.readOnly).toBe(true);
+
+    // Enter selects the display value; Enter commits the typed draft and
     // returns to the readable fitted state.
     field.input.focus();
     select.mockClear();
-    field.input.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true, cancelable: true }));
+    field.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     expect(field.input.readOnly).toBe(false);
     expect(select).toHaveBeenCalledTimes(1);
     field.input.value = "20";

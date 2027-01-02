@@ -7,6 +7,7 @@
   import TransportMenu from "$/components/TransportMenu.svelte";
   import QuickPrintMenu from "$/components/QuickPrintMenu.svelte";
   import ControlIcon from "$/components/ControlIcon.svelte";
+  import TopbarLanguage from "$/components/TopbarLanguage.svelte";
   import { appendCalendarField, appendColumnField, canAppendField, initializeTemplateColumns, savedColumnDecisions, resolveColumnChoice, type PendingColumn, type ColumnChoice, rememberCanvasColumnBindings, rememberTextColumnBindings } from "$/utils/canvas_preprocess";
   import { dateTimeInitialFormats } from "$/utils/date_time_options";
   import { InlineColumnHistory, newCodeExamples, textareaValue } from "$/utils/column_binding_history";
@@ -88,7 +89,7 @@
   import IconPickerDialog from "$/components/IconPickerDialog.svelte";
   import PropsPanel from "$/components/PropsPanel.svelte";
   import { FileUtils } from "$/utils/file_utils";
-  import { decodePaperArt, matchesPaper, PaperFileError, plainPaper, type PaperArt } from "$/utils/preprint";
+  import { decodePaperArt, matchesPaper, plainPaper, type PaperArt } from "$/utils/preprint";
   import { isPaperFile, readPortableLabel, stockThumbnail } from "$/utils/paper_file";
   import { EditorSelection } from "$/fabric-object/editor_selection";
   import { trackInlineBounds } from "$/utils/font_layout_history";
@@ -110,7 +111,6 @@
   import { clipboardText } from "$/locale/clipboard";
   import { CLIPBOARD_OBJECT_MIME, markerFromHtml, readCanvasClipboard, type CanvasPaste } from "$/utils/clipboard_paste";
   import { canvasMenuText } from "$/locale/canvas_menu";
-  import { shortcutsDialogText } from "$/locale/shortcuts_dialog";
   import { fontsDialogText } from "$/locale/fonts_dialog";
   import { dataDialogText } from "$/locale/data_dialog";
   import { formatPrinterIdentity } from "$/utils/device_info";
@@ -121,10 +121,7 @@
   import {
     applyDocumentLanguage,
     htmlLangForLocale,
-    interfaceLanguageText,
-    interfaceLocaleOptions,
     isInterfaceLocale,
-    languageNames,
     localizedLabels,
     readInterfaceLocale,
     saveInterfaceLocale,
@@ -133,11 +130,10 @@
   import { printDialogText } from "$/locale/print_dialog";
   import PrintDialog from "$/components/PrintDialog.svelte";
   import SaveDialog from "$/components/SaveDialog.svelte";
-  import LibraryDialog from "$/components/LibraryDialog.svelte";
+  import LibraryDialog, { type LibraryImportResult } from "$/components/LibraryDialog.svelte";
   import DataDialog from "$/components/DataDialog.svelte";
   import FontsDialog from "$/components/FontsDialog.svelte";
   import CanvasContextMenu from "$/components/CanvasContextMenu.svelte";
-  import ShortcutsDialog from "$/components/ShortcutsDialog.svelte";
   import AboutDialog from "$/components/AboutDialog.svelte";
   import BrandLogo from "$/components/BrandLogo.svelte";
   import BrowserWarnings from "$/components/BrowserWarnings.svelte";
@@ -615,7 +611,6 @@
   let pasteHint = $state(false);
   let startupDefaultToken = 0;
   let batchEnabled = $state(false);
-  let shortcutsOpen = $state(false);
   let contextMenu = $state({ open: false, x: 0, y: 0 });
   type TableSelectionState = {
     table: PaperTable;
@@ -678,46 +673,6 @@
   };
   let tableDrag: TableDragState | null = null;
   let tableLongPress: TableLongPressState | null = null;
-  let shortcutsReturnFocus: HTMLElement | null = null;
-  let shortcutsReturnToCanvas = false;
-  // All three entries (tool rail, context-menu action and the "?" key) use the
-  // same path: close the menu so the help cannot sit behind it, remember the
-  // invoking control and let ShortcutsDialog move focus into the dialog.
-  // Canvas entries have no control left to return to: the menu and its items
-  // disappear while opening. Return to the editor surface instead so the
-  // existing direction-key rule keeps nudging the selection rather than
-  // letting a topbar control scroll the covered menu strip.
-  const openShortcuts = (opener?: HTMLElement | null) => {
-    const fromCanvasMenu = contextMenu.open;
-    contextMenu.open = false;
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    shortcutsReturnFocus = opener ?? active;
-    shortcutsReturnToCanvas = !opener && (fromCanvasMenu || !active?.closest(".topbar"));
-    shortcutsOpen = true;
-  };
-  // Return focus to the still-mounted topbar trigger without moving the page.
-  const restoreAuxiliaryFocus = (target: HTMLElement) => {
-    target.focus({ preventScroll: true });
-  };
-  const closeShortcuts = async () => {
-    shortcutsOpen = false;
-    const target = shortcutsReturnFocus;
-    const returnToCanvas = shortcutsReturnToCanvas;
-    shortcutsReturnFocus = null;
-    shortcutsReturnToCanvas = false;
-    await tick(); // The editor must no longer be inert before restoring focus.
-    if (target && target !== document.body && target.isConnected) {
-      restoreAuxiliaryFocus(target);
-      return;
-    }
-    if (returnToCanvas && canvasAreaEl?.isConnected) {
-      canvasAreaEl.focus({ preventScroll: true });
-      return;
-    }
-    // A tool-rail entry stays the return target unless a re-render removed it;
-    // the editor surface is the stable fallback.
-    canvasAreaEl?.focus({ preventScroll: true });
-  };
   let aboutOpen = $state(false);
   let aboutReturnFocus: HTMLElement | null = null;
   const openAbout = (opener?: HTMLElement | null) => {
@@ -731,7 +686,7 @@
     aboutReturnFocus = null;
     await tick();
     if (target?.isConnected) {
-      restoreAuxiliaryFocus(target);
+      target.focus({ preventScroll: true });
       return;
     }
     canvasAreaEl?.focus({ preventScroll: true });
@@ -2861,6 +2816,12 @@
       obj.enterEditing();
       obj.cmdAll();
     } else {
+      // Shapes and other direct insertions leave a selection ready to move.
+      // Codes and dates have their own field/summary focus in the panel.
+      if (kind === "rect" || kind === "circle" || kind === "line" ||
+          kind === "table" || kind === "sequence" || kind === "aruco") {
+        canvasAreaEl?.focus({ preventScroll: true });
+      }
       void propsPanel.focusInserted(obj, kind);
     }
   };
@@ -3566,66 +3527,27 @@
     void rev;
     return moreOpen && !replacementBusy && !historyRestoring && !!canvas?.size();
   });
-  let languageMenuOpen = $state(false);
-  let languageFocusToken = 0;
-
   function closeMore() {
-    languageMenuOpen = false;
     moreOpen = false;
     moreButton?.focus();
+  }
+
+  function closeMoreForLanguage() {
+    moreOpen = false;
   }
 
   function mountDocumentMenu(menu: HTMLElement) {
     if (!moreButton) return;
     return mountHeaderMenu(menu, moreButton, () => {
-      languageMenuOpen = false;
       moreOpen = false;
     }, "document", moreFocusLast);
-  }
-
-  async function focusLanguageOption() {
-    const token = ++languageFocusToken;
-    await tick();
-    if (token !== languageFocusToken || !moreOpen || !languageMenuOpen) return;
-    const menu = moreMenuEl;
-    const current = menu?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]');
-    (current ?? menu?.querySelector<HTMLElement>('[role="menuitemradio"]'))?.focus();
-  }
-
-  function toggleLanguageOptions() {
-    if (languageMenuOpen) {
-      languageMenuOpen = false;
-      languageFocusToken++;
-      moreMenuEl?.querySelector<HTMLButtonElement>('[data-more="language"]')?.focus({ preventScroll: true });
-    } else {
-      languageMenuOpen = true;
-      void focusLanguageOption();
-    }
-  }
-
-  function collapseLanguageOptions() {
-    languageMenuOpen = false;
-    languageFocusToken++;
-    moreMenuEl?.querySelector<HTMLButtonElement>('[data-more="language"]')?.focus({ preventScroll: true });
-  }
-
-  function chooseLanguageFromMenu(option: InterfaceLocale) {
-    changeInterfaceLocale(option);
-    closeMore();
-    // A translation can move More out of a horizontally scrolling strip.
-    void tick().then(() => {
-      if (moreButton && document.activeElement === moreButton) {
-        moreButton.scrollIntoView({ block: "nearest", inline: "nearest" });
-      }
-    });
   }
 
   function documentMenuKeys(event: KeyboardEvent & { currentTarget: HTMLDivElement }) {
     event.stopPropagation();
     if (event.key === "Escape") {
       event.preventDefault();
-      if (languageMenuOpen) collapseLanguageOptions();
-      else closeMore();
+      closeMore();
       return;
     }
     if (event.key === "Tab") {
@@ -3633,19 +3555,6 @@
       return;
     }
     const active = document.activeElement;
-    if (languageMenuOpen && event.key === "ArrowLeft") {
-      event.preventDefault();
-      collapseLanguageOptions();
-      return;
-    }
-    if (event.key === "ArrowRight" && active instanceof HTMLElement && active.dataset.more === "language") {
-      event.preventDefault();
-      if (!languageMenuOpen) {
-        languageMenuOpen = true;
-        void focusLanguageOption();
-      }
-      return;
-    }
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not([disabled])")];
     if (buttons.length === 0) return;
     const index = buttons.indexOf(active as HTMLButtonElement);
@@ -3708,7 +3617,6 @@
     if (replacementPrompt || replacementBusy) renameDraft = null;
     if (editorInert || replacementPrompt || historyRestoring || !moreOpen) {
       moreOpen = false;
-      languageMenuOpen = false;
     }
   });
 
@@ -3719,16 +3627,27 @@
     target.hasAttribute("data-document-history") &&
     getComputedStyle(target).appearance === "base-select" && !target.matches(":open");
 
+  // The selection survives a focus change. Only the canvas and an unfocused
+  // document own object commands. A panel button never stands in for the art.
+  const commandTarget = (event: Event) =>
+    event.target instanceof Element && event.target !== document.body && event.target !== document.documentElement
+      ? event.target : document.activeElement;
+  const canvasTarget = (target: Element | null) =>
+    !target || target === document.body || target === document.documentElement ||
+    target === canvasAreaEl || (target instanceof HTMLCanvasElement && canvasAreaEl?.contains(target));
+  const editorMenuActive = (target: Element | null) =>
+    moreOpen || printerMenuOpen || contextMenu.open || tableMenu.open ||
+    // The desktop select can dispatch from an option or the open select.
+    target instanceof HTMLOptionElement ||
+    (target instanceof HTMLSelectElement && getComputedStyle(target).appearance === "base-select" && target.matches(":open")) ||
+    !!target?.closest('[role="menu"], [role="listbox"], [role="combobox"][aria-expanded="true"], [aria-haspopup][aria-expanded="true"]');
+  const commandModifier = (e: KeyboardEvent) => !e.altKey && e.ctrlKey !== e.metaKey;
+
   const onKeydown = (e: KeyboardEvent) => {
-    const target = e.target instanceof Element ? e.target : null;
-    const inField = Boolean(target?.closest("input, textarea, select, [contenteditable='true'], .font-trigger, .font-tools"));
-    // Buttons and links keep their native Enter/Space activation. Only the
-    // canvas/background uses Space for panning.
-    const inNativeControl = Boolean(target?.closest("button, summary, a[href], [role='button']"));
+    const target = commandTarget(e);
     const active = canvas?.getActiveObject();
     const editingText = active instanceof fabric.IText && active.isEditing;
-    const modifier = e.ctrlKey || e.metaKey;
-    const key = e.key.toLocaleLowerCase();
+    const key = e.key.toLowerCase();
 
     if (replacementPrompt || textDialogOpen || e.isComposing || e.keyCode === 229) return;
     if (target?.closest(".edit-menu")) return;
@@ -3781,10 +3700,6 @@
       closeTableMenu();
       return;
     }
-    if (e.key === "Escape" && shortcutsOpen) {
-      closeShortcuts();
-      return;
-    }
     if (diagnosticOpen) {
       if (e.key === "Escape") diagnosticOpen = false;
       return;
@@ -3801,49 +3716,24 @@
     // Keep warning controls and their scrollable explanations native.
     if (target?.closest(".browser-warning, .save-failure")) return;
 
-    if (overlayOpen) return;
+    if (overlayOpen || editorMenuActive(target) || e.defaultPrevented || editingText) return;
 
-    if (!inField && !editingText) {
-      if (e.code === "Space") {
-        // Only the canvas/background pans with Space; buttons and links keep
-        // their native activation. Non-Space shortcuts below still apply.
-        if (!inNativeControl) {
-          e.preventDefault();
-          spaceHeld = true;
-        }
-        return;
-      }
-      if (key === "?") {
-        e.preventDefault();
-        openShortcuts();
-        return;
-      }
-      if (modifier && key === "0") {
-        e.preventDefault();
-        zoomToFit();
-        return;
-      }
-      if (modifier && key === "1") {
-        e.preventDefault();
-        canvas?.resetVirtualZoom();
-        return;
-      }
-    }
-
-    if (modifier && (key === "z" || key === "y")) {
-      if (editingText) return;
-      if (inField) {
-        const historyKey = !e.altKey && e.ctrlKey !== e.metaKey && (key === "z" || (e.ctrlKey && !e.shiftKey));
-        const closedFont = target === document.activeElement && target?.matches('.font-trigger[aria-expanded="false"]');
-        if (e.defaultPrevented || !historyKey || !(closedFont || isClosedDocumentSelect(target))) return;
+    // History belongs to the document. A typing field, an open picker or an
+    // unsupported native select retains its own undo stack.
+    const command = commandModifier(e);
+    if (command && (key === "z" || (key === "y" && !e.shiftKey))) {
+      if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .font-trigger, .font-tools')) {
+        const closedFont = target === document.activeElement && target.matches('.font-trigger[aria-expanded="false"]');
+        if ((key === "y" && !e.ctrlKey) || !(closedFont || isClosedDocumentSelect(target))) return;
       }
       e.preventDefault();
       if (key === "y" || e.shiftKey) redo();
       else undo();
       return;
     }
-    if (modifier && key === "d") {
-      if (inField || editingText || !active) return;
+
+    if (!canvasTarget(target)) return;
+    if (command && !e.shiftKey && key === "d" && active) {
       e.preventDefault();
       void duplicateSelection();
       return;
@@ -3854,21 +3744,29 @@
     // the clipboard so the most recent copy wins, whether it came from the
     // editor or from another application. The context menu publishes the
     // same marker through the same native events.
-    if (modifier && key === "a") {
-      if (inField || editingText || !canvas?.size()) return;
+    if (command && !e.shiftKey && key === "a" && canvas?.size()) {
       e.preventDefault();
       selectAllObjects();
       return;
     }
-    if (modifier && key === "g") {
-      if (inField || editingText || !active) return;
+
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (active && e.key.startsWith("Arrow")) {
       e.preventDefault();
-      if (e.shiftKey) ungroupSelection();
-      else groupSelection();
+      const step = e.shiftKey ? 10 : 1;
+      if (e.key === "ArrowLeft") nudge(-step, 0);
+      else if (e.key === "ArrowRight") nudge(step, 0);
+      else if (e.key === "ArrowUp") nudge(0, -step);
+      else if (e.key === "ArrowDown") nudge(0, step);
       return;
     }
-
-    if (!inField && !editingText && e.key === "Escape") {
+    if (e.shiftKey) return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      spaceHeld = true;
+      return;
+    }
+    if (e.key === "Escape") {
       if (cancelColumnDrag) {
         e.preventDefault();
         cancelColumnDrag();
@@ -3886,7 +3784,7 @@
         return;
       }
     }
-    if (!inField && !editingText && active && e.key === "Escape") {
+    if (active && e.key === "Escape") {
       if (active instanceof PaperTable && tableSelection?.table === active &&
           tableSelection.kind !== "all") {
         tableSelection = {
@@ -3901,23 +3799,7 @@
       return;
     }
 
-    if (!inField && !editingText && active && e.key.startsWith("Arrow")) {
-      if (target?.closest("footer.status")) return;
-      // Let the focused menu scroll without moving the selected artwork.
-      const menu = target?.closest(".topbar-menu, .edit-strip");
-      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && menu && menu.scrollWidth > menu.clientWidth) return;
-      e.preventDefault();
-      const step = e.shiftKey ? 10 : 1;
-      if (e.key === "ArrowLeft") nudge(-step, 0);
-      else if (e.key === "ArrowRight") nudge(step, 0);
-      else if (e.key === "ArrowUp") nudge(0, -step);
-      else if (e.key === "ArrowDown") nudge(0, step);
-      return;
-    }
-
-    if (e.key !== "Delete" && e.key !== "Backspace") return;
-    if (inField || editingText) return;
-    if (active) {
+    if (active && (e.key === "Delete" || e.key === "Backspace")) {
       e.preventDefault();
       deleteSelection();
     }
@@ -3985,7 +3867,6 @@
     availableTransportCount > 1 && $connectionState === "disconnected",
   );
   let statusLocale = $state<InterfaceLocale>(readInterfaceLocale());
-  const languageLabels = $derived(localizedLabels(interfaceLanguageText, statusLocale));
   const changeInterfaceLocale = (next: string) => {
     if (!isInterfaceLocale(next) || next === statusLocale) return;
     // The storage event only reaches other tabs, so apply the live editor
@@ -4129,7 +4010,6 @@
   const pdfPageActionLabels = $derived(localizedLabels(pdfPageActionText, statusLocale));
   const clipboardLabels = $derived(localizedLabels(clipboardText, statusLocale));
   const canvasMenuLabels = $derived(localizedLabels(canvasMenuText, statusLocale));
-  const shortcutsLabels = $derived(localizedLabels(shortcutsDialogText, statusLocale));
   const statusText = $derived(localizedLabels(printerStatusText, statusLocale));
   const editorStatusLabels = $derived(localizedLabels(editorStatusText, statusLocale));
   const editorDocumentStateKey = $derived(editorDocumentState({
@@ -4497,7 +4377,6 @@
     dataDialogOpen ||
     fontsDialogOpen ||
     deviceInfoOpen ||
-    shortcutsOpen ||
     aboutOpen || diagnosticOpen ||
     iconPickerOpen ||
     flipDialogOpen || newPaper !== null ||
@@ -4625,14 +4504,25 @@
     if (files.length > 0) void insertImageFiles(files, "Dropped image");
   };
 
-  /** Native clipboard events in a text field or an editing text object stay native. */
-  const clipboardStaysNative = (event: ClipboardEvent): boolean => {
-    const target = event.target instanceof Element ? event.target : null;
-    if (moreOpen || printerMenuOpen || target?.closest(".edit-menu, .quick-menu, .transport-switch, .rail [role=menu], input, textarea, select, [contenteditable='true'], .font-trigger, .font-tools, .browser-warning, .save-failure")) {
-      return true;
+  // Explicit menu and toolbar actions use the browser's synchronous events
+  // too. Grant only the requested operation for the duration of that call.
+  type ClipboardCommand = "copy" | "cut" | "paste";
+  let clipboardCommand: ClipboardCommand | undefined;
+  const executeClipboardCommand = (command: ClipboardCommand) => {
+    const previous = clipboardCommand;
+    clipboardCommand = command;
+    try {
+      document.execCommand(command);
+    } finally {
+      clipboardCommand = previous;
     }
+  };
+  const clipboardStaysNative = (event: ClipboardEvent): boolean => {
     const active = canvas?.getActiveObject();
-    return active instanceof fabric.IText && active.isEditing;
+    if (active instanceof fabric.IText && active.isEditing) return true;
+    if (clipboardCommand === event.type) return false;
+    const target = commandTarget(event);
+    return editorMenuActive(target) || !canvasTarget(target);
   };
 
   const objectClipboardAllowed = (event: ClipboardEvent): boolean =>
@@ -4698,7 +4588,7 @@
     if (typeof document.execCommand !== "function") return false;
     const serial = clipboardSerial;
     try {
-      document.execCommand(command);
+      executeClipboardCommand(command);
     } catch {
       // The direct fallback below keeps the menu usable without the command.
     }
@@ -4720,7 +4610,7 @@
     const handled = handledPasteSerial;
     try {
       if (document.queryCommandSupported?.("paste") === false) return false;
-      document.execCommand("paste");
+      executeClipboardCommand("paste");
     } catch {
       // Fall through to the safe feedback below.
     }
@@ -6332,7 +6222,9 @@
     }
   };
 
-  const appendImportedList = async (items: unknown[], token: number, singlePaper = false) => {
+  const appendImportedList = async (
+    items: unknown[], token: number, singlePaper = false,
+  ): Promise<LibraryImportResult | void> => {
     const labels: ExportedLabelTemplate[] = [];
     for (const [index, item] of items.entries()) {
       if (token !== activeReplacementToken) return;
@@ -6362,10 +6254,10 @@
         detail: otherErrors.map(libraryProblemDetail).join("; "),
       }, { cause: otherErrors[0] });
     }
-    return labels.length;
+    return singlePaper ? { kind: "paper" } : { kind: "list", count: labels.length };
   };
 
-  const importLabelJson = async (paperOnly = false) => {
+  const importLabelJson = async () => {
     cancelStartupDefault();
     const token = beginReplacementRequest("json");
     if (token === null) return;
@@ -6375,7 +6267,6 @@
       const input: unknown = JSON.parse(text);
       // A finished sheet is added as a library card, leaving the current draft intact.
       if (isPaperFile(input)) return await appendImportedList([input], token, true);
-      if (paperOnly) throw new PaperFileError("invalid");
       if (Array.isArray(input)) return await appendImportedList(input, token);
       const tpl = parseImportedTemplate(input);
       if (await requestReplacement(tpl, "json", token)) libraryOpen = false;
@@ -6387,10 +6278,11 @@
   };
 
   const onKeydownCapture = (event: KeyboardEvent) => {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
+    if (commandModifier(event) && !event.shiftKey && event.key.toLowerCase() === "s") {
+      if (event.defaultPrevented) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!event.repeat && !event.isComposing && event.keyCode !== 229) openSave();
+      if (!event.repeat && !event.isComposing && event.keyCode !== 229 && !editorMenuActive(commandTarget(event))) openSave();
       return;
     }
     // A held Enter must not type into a new text box or submit a newly
@@ -6484,9 +6376,6 @@
       tableDrag = null;
       cancelTableLongPress();
       contextMenu.open = false;
-      shortcutsOpen = false;
-      shortcutsReturnFocus = null;
-      shortcutsReturnToCanvas = false;
       aboutOpen = false;
       diagnosticOpen = false;
       iconPickerOpen = false;
@@ -7157,7 +7046,7 @@
 
   // Trackpad pinch arrives as a Ctrl-wheel event in desktop browsers.
   const zoomWheel = (event: WheelEvent) => {
-    if (!event.ctrlKey || !canvas) return;
+    if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || !canvas) return;
     const { deltaMode, deltaY } = event;
     if (!deltaY) return;
     event.preventDefault();
@@ -7421,6 +7310,8 @@
     }
     if (event.button !== 1 && !(spaceHeld && event.button === 0)) {
       if (event.button === 0 && startTablePointer(event)) {
+        // This press and a lock hit below suppress the browser's focus transfer.
+        canvasAreaEl.focus({ preventScroll: true });
         event.preventDefault();
         event.stopPropagation();
         return;
@@ -7433,6 +7324,7 @@
           if (hit) {
             event.preventDefault();
             event.stopPropagation();
+            canvasAreaEl.focus({ preventScroll: true });
             canvas.discardActiveObject();
             lockedFocus = [hit];
             canvas.requestRenderAll();
@@ -7500,7 +7392,7 @@
       <button bind:this={libraryButton} class="menu-btn" onclick={() => (libraryOpen = true)}><ControlIcon name="library" />{topbarLabels.library}</button>
       <button class="menu-btn save-button" bind:this={saveButton} onclick={openSave}
         disabled={historyRestoring || replacementBusy || startupPreparing || canvasGestureActive}
-        aria-keyshortcuts="Control+s Meta+s" title={topbarLabels.save + " (Ctrl+S / ⌘S)"}>
+        aria-keyshortcuts="Control+s Meta+s" title={topbarLabels.save}>
         <ControlIcon name="save" />{topbarLabels.save}
       </button>
       <button bind:this={dataButton} class="menu-btn" class:active={batchEnabled} onclick={() => openDataDialog(dataButton)}>
@@ -7531,8 +7423,11 @@
             moreFocusLast = false;
             moreOpen = true;
           }
-        }}>{topbarLabels.more}<ControlIcon name="down" size={14} />
+        }}><ControlIcon name="more" size={18} />{topbarLabels.more}<ControlIcon name="down" size={14} />
       </button>
+      <TopbarLanguage locale={statusLocale} choose={changeInterfaceLocale}
+        blocked={editorInert || replacementPrompt !== null || historyRestoring}
+        moreOpen={moreOpen} onOpen={closeMoreForLanguage} />
       {#if moreOpen}
         <div class="document-menu" role="menu" aria-label={topbarLabels.more} tabindex="-1"
           bind:this={moreMenuEl} onkeydown={documentMenuKeys} {@attach mountDocumentMenu}>
@@ -7544,32 +7439,8 @@
             <span>{topbarLabels.clearCanvas}</span>
           </button>
           <div class="menu-sep" role="separator"></div>
-          <button type="button" role="menuitem" tabindex="-1" class="menu-btn" data-more="shortcuts"
-            onclick={() => { closeMore(); openShortcuts(moreButton); }}>
-            <ControlIcon name="shortcuts" />
-            <span>{topbarLabels.shortcuts}</span>
-          </button>
-          <button type="button" role="menuitem" tabindex="-1" class="menu-btn language-entry"
-            data-more="language" aria-haspopup="menu" aria-expanded={languageMenuOpen}
-            aria-controls={languageMenuOpen ? "topbar-language-options" : undefined}
-            onclick={toggleLanguageOptions}>
-            <ControlIcon name="language" />
-            <span>{languageLabels.label} · {languageNames[statusLocale]}</span>
-            <ControlIcon name="down" size={12} />
-          </button>
-          {#if languageMenuOpen}
-            <div id="topbar-language-options" class="language-options" role="group" aria-label={languageLabels.label}>
-              {#each interfaceLocaleOptions as option (option)}
-                <button type="button" role="menuitemradio" tabindex="-1"
-                  aria-checked={option === statusLocale}
-                  data-language-option={option}
-                  onclick={() => chooseLanguageFromMenu(option)}>
-                  <span class="language-name" lang={option === "zh_cn" ? "zh-CN" : "en"}>{languageNames[option]}</span>
-                </button>
-              {/each}
-            </div>
-          {/if}
           <button type="button" role="menuitem" tabindex="-1" class="menu-btn" data-more="about"
+            aria-label={aboutLabels.menuLabel}
             onclick={() => { closeMore(); openAbout(moreButton); }}>
             <ControlIcon name="about" />
             <span>{aboutLabels.menuLabel}</span>
@@ -7901,7 +7772,6 @@
     }}
     onPick={insertIcon}
   />
-  <ShortcutsDialog open={shortcutsOpen} labels={shortcutsLabels} onClose={closeShortcuts} />
   <AboutDialog open={aboutOpen} labels={aboutLabels} version={aboutVersion} onClose={closeAbout} />
   <DeviceInfoDialog
     interfaceLocale={statusLocale}
@@ -8625,52 +8495,12 @@
 
   .document-menu .menu-btn > :global(svg) { flex: none; }
   .document-menu .menu-btn > span { flex: 1 1 auto; min-width: 0; }
-  .document-menu .menu-btn.language-entry { justify-content: flex-start; }
-  .document-menu .menu-btn.language-entry[aria-expanded="true"] {
-    background: var(--i7-open-bg);
-    color: var(--i7-selected-text);
-  }
   .document-menu .menu-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
   .document-menu .menu-sep {
     height: 1px;
     margin: 4px 6px;
     background: var(--line);
   }
-  .document-menu .language-options {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 2px 6px 4px 33px;
-  }
-  .document-menu .language-options button {
-    width: 100%;
-    min-height: 30px;
-    display: flex;
-    align-items: center;
-    padding: 5px 9px;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--ink-2);
-    font: 500 13px var(--font-ui);
-    text-align: left;
-    cursor: pointer;
-  }
-  .document-menu .language-options button:enabled:hover {
-    background: var(--paper-2);
-    color: var(--ink);
-  }
-  .document-menu .language-options button[aria-checked="true"] {
-    background: var(--i7-open-bg);
-    color: var(--i7-selected-text);
-    border-color: var(--line-2);
-    font-weight: 600;
-  }
-  .document-menu .language-options button:focus-visible {
-    outline: 2px solid var(--blue);
-    outline-offset: -2px;
-  }
-  .document-menu .language-name { white-space: nowrap; }
   .font-count {
     display: inline-grid;
     place-items: center;

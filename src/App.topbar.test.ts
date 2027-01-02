@@ -24,6 +24,7 @@ import {
 } from "./printer";
 import { topbarText, type TopbarLabels } from "./locale/topbar";
 import { browserWarningText } from "./locale/browser_warning";
+import { aboutText } from "./locale/about";
 
 let app: ReturnType<typeof mount> | undefined;
 let canvas: CustomCanvas;
@@ -83,9 +84,11 @@ const redoButton = () => document.querySelector<HTMLButtonElement>(".undo-cluste
 const moreTrigger = () => document.querySelector<HTMLButtonElement>(".topbar .menu-btn.more")!;
 const moreMenu = () => document.querySelector<HTMLElement>(".document-menu");
 const moreItems = () => [...document.querySelectorAll<HTMLButtonElement>(".document-menu [role=\"menuitem\"]")];
+const aboutItem = () => document.querySelector<HTMLButtonElement>('.document-menu [data-more="about"]')!;
+const languageTrigger = () => document.querySelector<HTMLButtonElement>(".topbar-menu > .locale-trigger")!;
 const expectMenuOrder = () => {
   expect([...moreMenu()!.children].map(el => el.getAttribute("data-more") ?? el.getAttribute("role")))
-    .toEqual(["clear", "separator", "shortcuts", "language", "about"]);
+    .toEqual(["clear", "separator", "about"]);
   expect(moreMenu()!.querySelectorAll(".menu-sep")).toHaveLength(1);
 };
 const moreItem = (text: string) =>
@@ -128,8 +131,7 @@ async function openMore() {
 }
 
 async function openLanguageOptions() {
-  await openMore();
-  const language = document.querySelector<HTMLButtonElement>('[data-more="language"]')!;
+  const language = languageTrigger();
   if (language.getAttribute("aria-expanded") !== "true") {
     language.click();
     await settle();
@@ -247,18 +249,21 @@ describe("editor topbar language", () => {
     const trigger = moreTrigger();
     expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.textContent?.trim()).toBe(labels.more);
+    expect(trigger.querySelector<SVGSVGElement>('svg[data-hugeicon="more"]')?.getAttribute("width")).toBe("18");
+    expect(trigger.querySelector<SVGSVGElement>('svg[data-hugeicon="more"]')?.getAttribute("height")).toBe("18");
+    expect(trigger.querySelector<SVGSVGElement>('svg[data-hugeicon="down"]')?.getAttribute("width")).toBe("14");
+    expect(trigger.querySelector<SVGSVGElement>('svg[data-hugeicon="down"]')?.getAttribute("height")).toBe("14");
     await openMore();
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(moreMenu()?.getAttribute("role")).toBe("menu");
     expect(moreMenu()?.getAttribute("aria-label")).toBe(labels.more);
     expect(moreItems().map(item => item.textContent?.trim())).toEqual([
       labels.clearCanvas,
-      labels.shortcuts,
-      "语言 · 简体中文",
-      "关于 NiimDesk",
+      aboutText.zh_cn.menuLabel,
     ]);
     expectMenuOrder();
-    for (const [index, icon] of [["shortcuts", "shortcuts"], ["language", "language"], ["about", "about"], ["clear", "delete"]] as const) {
+    for (const [index, icon] of [["clear", "delete"], ["about", "about"]] as const) {
       const item = document.querySelector<HTMLButtonElement>(`.document-menu [data-more="${index}"]`)!;
       const svg = item.querySelector<SVGSVGElement>("svg")!;
       expect(svg.dataset.hugeicon, index).toBe(icon);
@@ -266,6 +271,31 @@ describe("editor topbar language", () => {
       expect(svg.getAttribute("height")).toBe("18");
       expect(svg.getAttribute("aria-hidden")).toBe("true");
     }
+    expect(document.querySelector('[data-more="language"]')).toBeNull();
+    const about = aboutItem();
+    expect(about.textContent?.trim()).toBe("关于 NiimDesk");
+    expect(about.getAttribute("aria-label")).toBe("关于 NiimDesk");
+    const aboutIcon = expectOutline(about);
+    expect(aboutIcon.dataset.hugeicon).toBe("about");
+    expect(document.querySelector(".topbar-menu > .about-entry")).toBeNull();
+
+    const menuButtons = [...topbar().querySelectorAll<HTMLButtonElement>(".topbar-menu > .menu-btn")];
+    const language = languageTrigger();
+    expect(menuButtons.slice(4)).toEqual([menuButton(labels.fontsManager)!, trigger, language]);
+    expect(trigger.nextElementSibling?.classList.contains("locale-sep")).toBe(true);
+    expect(trigger.nextElementSibling?.getAttribute("aria-hidden")).toBe("true");
+    expect(language.textContent?.trim()).toBe("简体中文");
+    expect(language.getAttribute("aria-label")).toBe("语言 · 简体中文");
+    expect(language.getAttribute("aria-haspopup")).toBe("menu");
+    expect(language.getAttribute("aria-expanded")).toBe("false");
+    const globe = language.querySelector<SVGSVGElement>('svg[data-hugeicon="language"]')!;
+    expect(globe.getAttribute("width")).toBe("16");
+    expect(globe.getAttribute("height")).toBe("16");
+    const caret = language.querySelector<SVGSVGElement>('svg[data-hugeicon="down"]')!;
+    expect(caret.getAttribute("width")).toBe("12");
+    expect(caret.getAttribute("height")).toBe("12");
+    expect(document.querySelector("footer.status .locale-trigger")).toBeNull();
+    expect(document.querySelector(".footer-language")).toBeNull();
     expect(document.querySelector('[data-more="fonts"], [data-more="restore-hidden"]')).toBeNull();
     expect(document.activeElement).toBe(moreItem(labels.clearCanvas));
     expect(moreItem(labels.clearCanvas)?.title).toBe(labels.clearCanvasTitle);
@@ -281,15 +311,18 @@ describe("editor topbar language", () => {
     // The old dedicated topbar entries are gone rather than hidden.
     expect(document.querySelector(".topbar .shortcuts-btn")).toBeNull();
     expect(document.querySelector(".topbar select.locale-select")).toBeNull();
-    expect(document.querySelector('.topbar [aria-haspopup="dialog"]')).toBeNull();
+    expect(document.querySelectorAll(".topbar [aria-haspopup=\"dialog\"]")).toHaveLength(0);
+    expect(about.tagName).toBe("BUTTON");
+    expect(about.getAttribute("type")).toBe("button");
+    expect(about.getAttribute("role")).toBe("menuitem");
     // The retired bottom-left rail entries must not remain as hidden duplicates.
     expect(document.querySelector(".rail .aux")).toBeNull();
     expect(document.querySelector(".rail [data-aux]")).toBeNull();
     expect(document.querySelector(".rail .language-menu")).toBeNull();
 
-    expect(undoButton().title).toBe(labels.undoTitle);
+    expect(undoButton().title).toBe(labels.undo);
     expect(undoButton().getAttribute("aria-label")).toBe(labels.undo);
-    expect(redoButton().title).toBe(labels.redoTitle);
+    expect(redoButton().title).toBe(labels.redo);
     expect(redoButton().getAttribute("aria-label")).toBe(labels.redo);
 
     // A fresh document has an app-generated title and a localized unit; no
@@ -317,14 +350,23 @@ describe("editor topbar language", () => {
     expect(menuButton(en.newLabel)?.title).toBe(en.newLabelTitle);
     expect(menuButton(en.clearCanvas)).toBeUndefined();
     expect(menuButton(en.fontsManager)).toBeTruthy();
+    const language = languageTrigger();
+    expect(language.textContent?.trim()).toBe("English");
+    expect(language.getAttribute("aria-label")).toBe("Language · English");
+    expect(moreTrigger().textContent?.trim()).toBe(en.more);
+    expect(moreTrigger().querySelector<SVGSVGElement>('svg[data-hugeicon="more"]')?.getAttribute("width")).toBe("18");
+    expect(moreTrigger().querySelector<SVGSVGElement>('svg[data-hugeicon="down"]')?.getAttribute("width")).toBe("14");
     await openMore();
     expect(moreItems().map(item => item.textContent?.trim())).toEqual([
       en.clearCanvas,
-      en.shortcuts,
-      "Language · English",
-      "About NiimDesk",
+      aboutText.en.menuLabel,
     ]);
     expectMenuOrder();
+    expect(document.querySelector('[data-more="language"]')).toBeNull();
+    const about = aboutItem();
+    expect(about.textContent?.trim()).toBe("About NiimDesk");
+    expect(about.getAttribute("aria-label")).toBe("About NiimDesk");
+    expect(expectOutline(about).dataset.hugeicon).toBe("about");
     expect(moreItem(en.clearCanvas)?.title).toBe(en.clearCanvasTitle);
     expect(document.activeElement).toBe(moreItem(en.clearCanvas));
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -333,9 +375,9 @@ describe("editor topbar language", () => {
     expect(menuButton(en.library)).toBeTruthy();
     expect(menuButton(en.data)).toBeTruthy();
     expect(menuButton("Layers")).toBeUndefined();
-    expect(undoButton().title).toBe(en.undoTitle);
+    expect(undoButton().title).toBe(en.undo);
     expect(undoButton().getAttribute("aria-label")).toBe(en.undo);
-    expect(redoButton().title).toBe(en.redoTitle);
+    expect(redoButton().title).toBe(en.redo);
     expect(redoButton().getAttribute("aria-label")).toBe(en.redo);
     expect(chipTitle()).toBe(en.untitled);
     expect(chipDims()).toContain(en.millimetres);
@@ -355,10 +397,8 @@ describe("editor topbar language", () => {
       const labels = topbarText[locale];
       await openMore();
       const entries = [
-        ['shortcuts', "shortcuts", "18"],
-        ['language', "language", "18"],
-        ['about', "about", "18"],
         ['clear', "delete", "18"],
+        ['about', "about", "18"],
       ] as const;
       for (const [key, icon, size] of entries) {
         const svg = document.querySelector<SVGSVGElement>(`.document-menu [data-more="${key}"] svg`)!;
@@ -367,11 +407,19 @@ describe("editor topbar language", () => {
         expect(svg.getAttribute("height"), key).toBe(size);
         expect(svg.getAttribute("aria-hidden"), key).toBe("true");
       }
+      expect(document.querySelector('[data-more="language"]')).toBeNull();
+      const about = aboutItem();
+      expect(about.textContent?.trim()).toBe(locale === "en" ? "About NiimDesk" : "关于 NiimDesk");
+      expect(about.getAttribute("aria-label")).toBe(locale === "en" ? "About NiimDesk" : "关于 NiimDesk");
+      expect(expectOutline(about).dataset.hugeicon).toBe("about");
       expect(document.querySelector('[data-more="fonts"], .layers')).toBeNull();
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
       await settle();
       const fonts = menuButton(labels.fontsManager)!;
-      expect(topbar().querySelectorAll(".topbar-menu > .menu-btn")[4]).toBe(fonts);
+      const menuButtons = [...topbar().querySelectorAll<HTMLButtonElement>(".topbar-menu > .menu-btn")];
+      expect(menuButtons[4]).toBe(fonts);
+      expect(menuButtons[5]).toBe(moreTrigger());
+      expect(menuButtons[6]).toBe(languageTrigger());
       expect(expectOutline(fonts).dataset.hugeicon).toBe("font");
       const stacking = document.querySelector<SVGSVGElement>('[data-edit="layer"] svg')!;
       expect(stacking.dataset.hugeicon).toBe("layer");
@@ -803,31 +851,41 @@ describe("editor topbar language", () => {
       expect(document.activeElement).toBe(control);
     }
 
+    const language = languageTrigger();
+    language.focus();
+    expect(document.activeElement).toBe(language);
+    expect(language.getAttribute("aria-label")).toBe("语言 · 简体中文");
+
     const trigger = moreTrigger();
     trigger.focus();
     expect(document.activeElement).toBe(trigger);
     await openMore();
     const entries = moreItems();
-    expect(entries.map(entry => entry.dataset.more)).toEqual(["clear", "shortcuts", "language", "about"]);
+    expect(entries.map(entry => entry.dataset.more)).toEqual(["clear", "about"]);
     for (const entry of entries) {
       expect(entry.tabIndex).toBe(-1);
       entry.focus();
       expect(document.activeElement).toBe(entry);
     }
-    // Language options expand from the grouped entry and are keyboard reachable.
-    (document.querySelector<HTMLButtonElement>('[data-more="language"]')!).click();
-    await settle();
-    const options = [...document.querySelectorAll<HTMLButtonElement>('.document-menu [role="menuitemradio"]')];
-    expect(options.map(option => option.dataset.languageOption)).toEqual(["en", "zh_cn"]);
-    expect(document.activeElement).toBe(options[1]);
-    options[0].click();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await settle();
     expect(document.activeElement).toBe(trigger);
+
+    // The topbar language selector expands its own menu and is keyboard reachable.
+    language.click();
+    await settle();
+    const options = [...document.querySelectorAll<HTMLButtonElement>('.language-menu [role="menuitemradio"]')];
+    expect(options.map(option => option.dataset.languageOption)).toEqual(["zh_cn", "en"]);
+    expect(document.activeElement).toBe(options[0]);
+    options[1].click();
+    await settle();
+    expect(document.activeElement).toBe(language);
     expect(menuButton(topbarText.en.newLabel)).toBeTruthy();
 
     await openMore();
-    expect(moreItem(topbarText.en.shortcuts)).toBeTruthy();
-    expect(moreItem("About NiimDesk")).toBeTruthy();
+    expect(moreMenu()!.querySelector('[data-more="shortcuts"]')).toBeNull();
+    expect(document.querySelector('[data-more="language"]')).toBeNull();
+    expect(aboutItem()).toBeTruthy();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await settle();
     expect(undoButton().getAttribute("aria-label")).toBe(topbarText.en.undo);
@@ -1369,27 +1427,27 @@ describe("document shortcuts", () => {
     expect(panels.querySelector(".layers")).toBeNull();
     expect(panels.querySelector(".canvas-viewport")).toBeTruthy();
     expect(document.querySelector(".main > .rail")).toBeTruthy();
-    const heading = panels.querySelector<HTMLButtonElement>(".p-head")!;
+    const heading = panels.querySelector<HTMLElement>(".p-head")!;
     const chip = document.querySelector<HTMLElement>(".doc-chip")!;
+    expect(heading.tagName).toBe("DIV");
+    expect(heading.hasAttribute("role")).toBe(false);
+    expect(heading.hasAttribute("aria-expanded")).toBe(false);
+    expect(heading.hasAttribute("tabindex")).toBe(false);
+    expect(heading.tabIndex).toBe(-1);
     expect([...chip.querySelectorAll("button")]).toEqual([nameButton()]);
     expect(nameButton().querySelector('svg[data-hugeicon="edit"]')).toBeTruthy();
     for (const [status, field] of [
       [".doc-size", "#pp-lw"],
       [".doc-dpi", ".paper-resolution .seg button"],
     ]) {
-      if (heading.getAttribute("aria-expanded") === "true") heading.click();
-      await settle();
-      expect(heading.getAttribute("aria-expanded")).toBe("false");
       const text = chip.querySelector<HTMLElement>(status)!;
       expect(text.tagName).toBe("SPAN");
       expect(text.matches("[role], [title], [tabindex]")).toBe(false);
       expect(text.querySelector("svg, button, a")).toBeNull();
       text.click();
       await settle();
-      expect(heading.getAttribute("aria-expanded")).toBe("false");
-      heading.click();
-      await settle();
-      expect(heading.getAttribute("aria-expanded")).toBe("true");
+      expect(panels.querySelector(".p-head")).toBe(heading);
+      expect(heading.hasAttribute("aria-expanded")).toBe(false);
       const control = panels.querySelector<HTMLElement>(field)!;
       control.focus();
       expect(document.activeElement).toBe(control);
@@ -1504,6 +1562,7 @@ describe("grouped topbar More actions", () => {
     expect(archive()).toEqual(before);
     await openMore();
     expect(clearButton().disabled).toBe(true);
+    expect(document.activeElement).toBe(aboutItem());
     clearButton().click();
     for (const key of ["Enter", " "]) {
       clearButton().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
@@ -1511,10 +1570,10 @@ describe("grouped topbar More actions", () => {
     await settle();
     expect(document.querySelector(".replace-dialog")).toBeNull();
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    for (const [key, item] of [["ArrowDown", "language"], ["ArrowUp", "shortcuts"], ["End", "about"],
-      ["ArrowDown", "shortcuts"], ["ArrowUp", "about"], ["Home", "shortcuts"]]) {
+    expect(document.activeElement?.getAttribute("data-more")).toBe("about");
+    for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {
       await menuKey(key);
-      expect(document.activeElement?.getAttribute("data-more")).toBe(item);
+      expect(document.activeElement?.getAttribute("data-more")).toBe("about");
     }
     await menuKey("Escape");
     undoButton().click();
@@ -1540,12 +1599,34 @@ describe("grouped topbar More actions", () => {
     trigger.focus();
     await menuKey("ArrowUp");
     expect(document.activeElement?.getAttribute("data-more")).toBe("about");
+    await menuKey("ArrowDown");
+    expect(document.activeElement).toBe(clearButton());
     await menuKey("ArrowUp");
-    await menuKey("ArrowRight");
+    expect(document.activeElement?.getAttribute("data-more")).toBe("about");
+    await menuKey("Home");
+    expect(document.activeElement).toBe(clearButton());
+    await menuKey("End");
+    expect(document.activeElement?.getAttribute("data-more")).toBe("about");
+    await menuKey("Escape");
+    expect(document.activeElement).toBe(trigger);
+
+    const language = languageTrigger();
+    language.focus();
+    const openKey = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+    language.dispatchEvent(openKey);
+    await settle();
+    expect(openKey.defaultPrevented).toBe(true);
     expect(document.activeElement?.getAttribute("data-language-option")).toBe("zh_cn");
     await menuKey("ArrowUp");
+    expect(document.activeElement?.getAttribute("data-language-option")).toBe("en");
+    await menuKey("ArrowDown");
+    expect(document.activeElement?.getAttribute("data-language-option")).toBe("zh_cn");
     await menuKey("Escape");
-    await menuKey("Home");
+    expect(document.activeElement).toBe(language);
+    expect(document.querySelector(".language-menu")).toBeNull();
+
+    trigger.focus();
+    await menuKey("ArrowDown");
     expect(document.activeElement).toBe(clearButton());
     clearButton().click();
     await settle();
@@ -1635,33 +1716,35 @@ describe("grouped topbar More actions", () => {
   it("persists the expanded Chinese/English options and shows the current language", async () => {
     await mountApp();
     expect(localStorage.getItem("locale")).toBeNull();
-    let trigger = await openMore();
-    let language = document.querySelector<HTMLButtonElement>('[data-more="language"]')!;
-    expect(language.textContent).toContain("语言 · 简体中文");
-    language.click();
-    await settle();
-    let options = [...document.querySelectorAll<HTMLButtonElement>('.document-menu [role="menuitemradio"]')];
+    let trigger = await openLanguageOptions();
+    expect(trigger.textContent?.trim()).toBe("简体中文");
+    expect(trigger.getAttribute("aria-label")).toBe("语言 · 简体中文");
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    let options = [...document.querySelectorAll<HTMLButtonElement>('.language-menu [role="menuitemradio"]')];
     expect(options.map(option => [option.dataset.languageOption, option.textContent?.trim(), option.getAttribute("aria-checked")]))
-      .toEqual([["en", "English", "false"], ["zh_cn", "简体中文", "true"]]);
-    expect(document.activeElement).toBe(options[1]);
-    options[0].click();
+      .toEqual([["zh_cn", "简体中文", "true"], ["en", "English", "false"]]);
+    expect(document.activeElement).toBe(options[0]);
+    options[1].click();
     await settle();
     expect(localStorage.getItem("locale")).toBe("en");
     expect(document.documentElement.lang).toBe("en");
-    expect(document.querySelector(".document-menu")).toBeNull();
+    expect(document.querySelector(".language-menu")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.textContent?.trim()).toBe("English");
+    expect(trigger.getAttribute("aria-label")).toBe("Language · English");
     expect(document.activeElement).toBe(trigger);
 
-    trigger = await openMore();
-    language = document.querySelector<HTMLButtonElement>('[data-more="language"]')!;
-    expect(language.textContent).toContain("Language · English");
-    language.click();
-    await settle();
-    options = [...document.querySelectorAll<HTMLButtonElement>('.document-menu [role="menuitemradio"]')];
-    expect(options.map(option => option.getAttribute("aria-checked"))).toEqual(["true", "false"]);
-    options[1].click();
+    trigger = await openLanguageOptions();
+    expect(trigger.textContent?.trim()).toBe("English");
+    options = [...document.querySelectorAll<HTMLButtonElement>('.language-menu [role="menuitemradio"]')];
+    expect(options.map(option => option.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    expect(document.activeElement).toBe(options[1]);
+    options[0].click();
     await settle();
     expect(localStorage.getItem("locale")).toBe("zh_cn");
     expect(document.documentElement.lang).toBe("zh-CN");
+    expect(trigger.textContent?.trim()).toBe("简体中文");
+    expect(trigger.getAttribute("aria-label")).toBe("语言 · 简体中文");
     expect(document.activeElement).toBe(trigger);
   });
 });

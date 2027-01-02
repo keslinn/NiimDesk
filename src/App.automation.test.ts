@@ -681,7 +681,7 @@ describe("PAPER02 offset session and label saveback", () => {
     library.click();
     await settle();
     const button = [...document.querySelectorAll<HTMLButtonElement>(".dialog button")]
-      .find(el => /导入 JSON|Import JSON/i.test(el.textContent?.trim() ?? ""))!;
+      .find(el => /导入标签|Import label/i.test(el.textContent?.trim() ?? ""))!;
     button.click();
     await settle();
   };

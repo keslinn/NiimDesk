@@ -24,14 +24,37 @@ export function wrapDialogTab(dialog: HTMLElement, event: KeyboardEvent) {
   // dialog, however, owns its own keyboard navigation.
   if (active !== document.body && !dialog.contains(active)) return;
   const items = [...dialog.querySelectorAll<HTMLElement>(
-    "button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], [tabindex]",
-  )].filter(el => el.tabIndex >= 0 && !el.closest("[hidden], [inert]") && el.getClientRects().length > 0);
-  const target = tabWrapTarget(items.length, items.indexOf(active as HTMLElement), event.shiftKey);
+    "button, input, select, textarea, a[href], [tabindex]",
+  )].filter(el => el.tabIndex >= 0 && isUsableTabItem(el));
+  const activeIndex = items.indexOf(active as HTMLElement);
+  let target: number | null;
+  if (activeIndex >= 0) {
+    target = tabWrapTarget(items.length, activeIndex, event.shiftKey);
+  } else if (isUsableTabControl(active)) {
+    // A mouse-focused control with a negative tabindex is still at its DOM
+    // position for this key press; let the browser move to its real neighbor.
+    const following = items.findIndex(item => active.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const position = following < 0 ? items.length : following;
+    target = items.length === 0 ? null
+      : event.shiftKey ? (position === 0 ? items.length - 1 : null)
+        : (position === items.length ? 0 : null);
+  } else {
+    target = tabWrapTarget(items.length, -1, event.shiftKey);
+  }
   if (target !== null) {
     event.preventDefault();
     items[target].focus();
   }
 }
+
+const isUsableTabItem = (el: Element) =>
+  !el.matches(":disabled") && !el.closest("[hidden], [inert]") && el.getClientRects().length > 0;
+
+const isUsableTabControl = (el: Element | null): el is HTMLElement =>
+  el instanceof HTMLElement &&
+  el.tabIndex < 0 &&
+  el.matches("button, input, select, textarea, a[href]") &&
+  isUsableTabItem(el);
 
 /** Keep keyboard navigation inside the open editor dialog. */
 export function focusEditorDialog(dialog: HTMLElement, launcher?: HTMLButtonElement, fallback?: HTMLButtonElement) {

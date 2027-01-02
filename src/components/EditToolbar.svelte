@@ -145,16 +145,16 @@
 
 <div class="edit-strip" bind:this={strip} {inert} role="group" aria-label={top.editToolbar} {@attach trackMenuFocus}>
   <div class="undo-cluster">
-    <button class="icon-btn" title={top.undoTitle} disabled={undoDisabled} onclick={undo} aria-label={top.undo}>
+    <button class="icon-btn" title={top.undo} disabled={undoDisabled} onclick={undo} aria-label={top.undo}>
       <ControlIcon name="undo" size={21} /><span class="caption">{top.undo}</span>
     </button>
-    <button class="icon-btn" title={top.redoTitle} disabled={redoDisabled} onclick={redo} aria-label={top.redo}>
+    <button class="icon-btn" title={top.redo} disabled={redoDisabled} onclick={redo} aria-label={top.redo}>
       <ControlIcon name="redo" size={21} /><span class="caption">{top.redo}</span>
     </button>
   </div>
   <span class="divider"></span>
   {#each tools as tool (tool.key)}
-    <button class="icon-btn" data-edit={tool.key} title={tool.label + " (" + menu.shortcutKeys[tool.key] + ")"}
+    <button class="icon-btn" data-edit={tool.key} title={tool.label}
       aria-label={tool.label} disabled={blocked || (!count && tool.key !== "paste")} onclick={() => tool.run()}>
       <ControlIcon name={tool.key} size={20} /><span class="caption">{tool.key === "delete" ? menu.delete : tool.label}</span>
     </button>
@@ -174,7 +174,7 @@
   <span class="divider"></span>
   <button class="group-btn" data-edit={canUngroup ? "ungroup" : "group"}
     disabled={blocked || !(canGroup || canUngroup)}
-    title={canUngroup ? menu.ungroupAria : menu.groupAria} aria-label={canUngroup ? labels.ungroup : labels.groupSelection}
+    title={canUngroup ? menu.ungroup : menu.group} aria-label={canUngroup ? labels.ungroup : labels.groupSelection}
     onclick={() => canUngroup ? onUngroup() : onGroup()}>
     <ControlIcon name={canUngroup ? "ungroup" : "group"} size={20} />{canUngroup ? menu.ungroup : menu.group}
   </button>

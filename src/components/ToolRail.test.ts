@@ -294,14 +294,27 @@ it.each([
   ["more", "zpl", "aruco"],
   ["time", "date", "time", "datetime"],
 ] as const)(
-  "opens %s by keyboard, navigates every entry, and returns focus before dispatching",
+  "opens %s by click, navigates every entry, and returns focus before dispatching",
   async (name, ...items) => {
     const { onAdd } = mountRail("en");
     const trigger = categoryButton(name)!;
     const press = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    const menu = categoryMenu(name);
+    // Layout arrows move between top-level tools instead of opening the menu.
+    const topButtons = [...document.querySelectorAll<HTMLButtonElement>(".rail .tools > button.tool")];
     trigger.focus();
-    press("ArrowUp");
+    const triggerIndex = topButtons.indexOf(trigger);
+    press("ArrowDown");
+    expect(document.activeElement).toBe(topButtons[(triggerIndex + 1) % topButtons.length]);
+    expect(menu.hidden).toBe(true);
+    expect(onAdd).not.toHaveBeenCalled();
+    trigger.focus();
+    // Native activation opens the menu and focuses its first item.
+    trigger.click();
     await tick();
+    expect(menu.hidden).toBe(false);
+    expect((document.activeElement as HTMLElement | null)?.dataset.tool).toBe(items[0]);
+    press("ArrowUp");
     expect((document.activeElement as HTMLElement).dataset.tool).toBe(items.at(-1));
     press("ArrowDown");
     expect((document.activeElement as HTMLElement).dataset.tool).toBe(items[0]);
@@ -321,6 +334,7 @@ it.each([
     expect(onAdd).not.toHaveBeenCalled();
     trigger.click();
     await tick();
+    expect((document.activeElement as HTMLElement | null)?.dataset.tool).toBe(items[0]);
     (document.activeElement as HTMLButtonElement).click();
     await tick();
     expect(onAdd).toHaveBeenCalledExactlyOnceWith(items[0]);
@@ -328,6 +342,60 @@ it.each([
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
   },
 );
+
+it("gives the toggle its own tab stop and the twelve top-level tools one roving entry", async () => {
+  const { onAdd } = mountRail("en");
+  const toggle = document.querySelector<HTMLButtonElement>(".rail .toggle")!;
+  const topButtons = [...document.querySelectorAll<HTMLButtonElement>(".rail .tools > button.tool")];
+  expect(toggle.tabIndex).toBe(0);
+  expect(topButtons).toHaveLength(topLevel.length);
+  expect(topButtons.map(button => button.tabIndex)).toEqual([0, ...Array(topLevel.length - 1).fill(-1)]);
+  expect(topButtons[0]).toBe(toolButton("text"));
+  expect(document.querySelectorAll('.rail .tool-menu [role="menuitem"]').length).toBeGreaterThan(0);
+  for (const item of document.querySelectorAll<HTMLButtonElement>('.rail .tool-menu [data-tool]')) {
+    expect(item.tabIndex).toBe(-1);
+  }
+
+  // Moving with arrows only focuses another top-level tool and remembers it.
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  const press = (key: string, target: Element = document.activeElement!) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+  topButtons[0].focus();
+  expect(press("ArrowDown").defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(toolButton("barcode"));
+  expect(scroll).toHaveBeenLastCalledWith({ block: "nearest", inline: "nearest" });
+  await tick();
+  expect(toolButton("barcode")!.tabIndex).toBe(0);
+  expect(toolButton("text")!.tabIndex).toBe(-1);
+  expect(categoryMenu("shapes").hidden).toBe(true);
+  expect(onAdd).not.toHaveBeenCalled();
+  // The viewport breakpoint switches the arrow axis; the tool still does not activate.
+  const originalWidth = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+  try {
+    press("ArrowDown");
+    expect(document.activeElement).toBe(toolButton("barcode"));
+    expect(press("ArrowRight").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(toolButton("qrcode"));
+    await tick();
+    expect(toolButton("qrcode")!.tabIndex).toBe(0);
+  } finally {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+  }
+  // Focus returns to the remembered tool when the rail is re-entered after collapse.
+  document.querySelector<HTMLButtonElement>(".rail .toggle")!.click();
+  await tick();
+  expect(toolButton("qrcode")!.tabIndex).toBe(0);
+  expect([...document.querySelectorAll<HTMLButtonElement>(".rail .tools > button.tool")]
+    .filter(button => button.tabIndex === 0)).toEqual([toolButton("qrcode")]);
+  // Native Enter is not intercepted or replayed as a synthetic click.
+  const enter = press("Enter", toolButton("qrcode")!);
+  expect(enter.defaultPrevented).toBe(false);
+  expect(document.querySelectorAll(".rail .tool-menu:not([hidden])")).toHaveLength(0);
+});
 
 
 it.each(["zh_cn", "en"] as const)("offers the date-time menu as three plain text items without reading the clock in %s", async locale => {

@@ -1708,9 +1708,22 @@ describe("single-label stock from the two App print entries", () => {
       button("[data-create-label]").click();
       await vi.waitFor(() => expect(quickError()).toBeNull());
     } else {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }));
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }));
-      window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+      const launcher = button(".btn-print");
+      expect(document.activeElement).toBe(launcher);
+      // While the launcher owns focus the same keys cannot repair a range
+      // error by silently moving artwork behind it.
+      for (const init of [{ key: "a", ctrlKey: true }, { key: "ArrowRight", shiftKey: true }]) {
+        const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+        launcher.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      expect(h.calls.printTask).toHaveLength(0);
+      const area = document.querySelector<HTMLElement>(".canvas-area")!;
+      area.focus();
+      expect(document.activeElement).toBe(area);
+      area.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }));
+      area.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }));
+      area.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
     }
     await open();
     expect(document.querySelector(".dlg-body > .error")).toBeNull();

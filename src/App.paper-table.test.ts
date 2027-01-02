@@ -135,7 +135,7 @@ function templateWith(label: Record<string, unknown>, objects: unknown[], extra:
 async function importTemplate(template: ExportedLabelTemplate, expectedObjects: number) {
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(template));
   await click(topButton(activeTopbar().library));
-  const importButton = buttonByText(activeLibrary().importJson);
+  const importButton = buttonByText(activeLibrary().importLabel);
   await click(importButton);
   const discard = document.querySelector<HTMLButtonElement>(".replace-dialog .replace-danger");
   if (discard) await click(discard);
@@ -484,6 +484,15 @@ describe("paper table cell editing", () => {
     textarea.value = "键盘输入";
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
     await settle();
+    for (const extras of [{ shiftKey: true }, { altKey: true }, { metaKey: true }, { repeat: true }]) {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Enter", ctrlKey: true, ...extras, bubbles: true, cancelable: true,
+      }));
+      await settle();
+      expect(cellDialog()).toBeTruthy();
+      expect(cellTextarea().value).toBe("键盘输入");
+      expect(tableObject()!.cells[1][1]).toBe("");
+    }
     cellDialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
     await settle();
     expect(cellDialog()).toBeNull();
@@ -999,7 +1008,7 @@ describe("paper table round trips and failure protection", () => {
     const json = JSON.stringify(exported);
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(json);
     await click(topButton(activeTopbar().library));
-    await click(buttonByText(activeLibrary().importJson));
+    await click(buttonByText(activeLibrary().importLabel));
     const discardJson = document.querySelector<HTMLButtonElement>(".replace-dialog .replace-danger");
     if (discardJson) await click(discardJson);
     await vi.waitFor(() => expect(tableObject()!.cells[0][1]).toBe("资产 A12"));
@@ -1045,7 +1054,7 @@ describe("paper table round trips and failure protection", () => {
 
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(invalid));
     await click(topButton(activeTopbar().library));
-    await click(buttonByText(activeLibrary().importJson));
+    await click(buttonByText(activeLibrary().importLabel));
     await vi.waitFor(() => expect(document.querySelector(".dialog .error")).toBeTruthy());
     expect(document.querySelector(".dialog .error")!.textContent).toMatch(/纸面表格对象结构无效|表格对象结构无效/);
     expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
@@ -1140,7 +1149,7 @@ describe("paper table round trips and failure protection", () => {
         malformed.canvas.objects[tableIndex][item.field] = item.value;
         vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(malformed));
         await click(topButton(activeTopbar().library));
-        await click(buttonByText(activeLibrary().importJson));
+        await click(buttonByText(activeLibrary().importLabel));
         await vi.waitFor(() => expect(document.querySelector(".dialog .error")).toBeTruthy());
         const [message, raw] = document.querySelector(".dialog .error")!.textContent!
           .split(/原始诊断：|Original diagnostic: /);
@@ -1182,7 +1191,7 @@ describe("paper table round trips and failure protection", () => {
     const json = JSON.stringify(templateWith({ size: { width: 240, height: 96 } }, before.objects, { title: "Old draft" }));
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(json);
     await click(topButton(activeTopbar().library));
-    await click(buttonByText(activeLibrary().importJson));
+    await click(buttonByText(activeLibrary().importLabel));
     const discard = document.querySelector<HTMLButtonElement>(".replace-dialog .replace-danger");
     if (discard) await click(discard);
     await vi.waitFor(() => expect(canvas.getObjects()).toHaveLength(1));
@@ -2810,7 +2819,9 @@ describe("paper table rows, columns and merge integration", () => {
       // The paper swap control lives in the paper properties shown when no
       // object is selected; Escape deselects without touching the draft.
       if (canvas.getActiveObject()) {
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        const area = document.querySelector<HTMLElement>(".canvas-area")!;
+        area.focus();
+        area.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
         await settle();
       }
       expect(canvas.getActiveObject()).toBeFalsy();

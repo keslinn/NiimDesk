@@ -66,7 +66,7 @@
     }
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      apply();
+      if (event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey && !event.repeat) apply();
       return;
     }
     if (event.key !== "Tab") return;

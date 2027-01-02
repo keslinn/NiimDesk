@@ -186,9 +186,7 @@ describe("App hybrid storage startup", () => {
     await vi.waitFor(() => expect(degradation()).toBeTruthy());
     expect(degradation()!.textContent).toContain("原始 localStorage");
 
-    document.querySelector<HTMLButtonElement>(".topbar .menu-btn.more")!.click();
-    await settle();
-    document.querySelector<HTMLButtonElement>('[data-more="language"]')!.click();
+    document.querySelector<HTMLButtonElement>(".topbar .menu-btn.locale-trigger")!.click();
     await settle();
     document.querySelector<HTMLButtonElement>('[data-language-option="en"]')!.click();
     await settle();
@@ -203,9 +201,7 @@ describe("App hybrid storage startup", () => {
     expect(degradation()!.textContent).toContain("当前使用原有存储，空间有限。请先导出 JSON 备份，在同一浏览器和地址启用 IndexedDB 后重试。");
     expect(degradation()!.textContent).not.toMatch(/换.*浏览器/);
 
-    document.querySelector<HTMLButtonElement>(".topbar .menu-btn.more")!.click();
-    await settle();
-    document.querySelector<HTMLButtonElement>('[data-more="language"]')!.click();
+    document.querySelector<HTMLButtonElement>(".topbar .menu-btn.locale-trigger")!.click();
     await settle();
     document.querySelector<HTMLButtonElement>('[data-language-option="en"]')!.click();
     await settle();
@@ -250,6 +246,13 @@ const key = async (key: string, type = "keydown", repeat = false) => {
   (document.activeElement || document.body).dispatchEvent(event);
   await settle();
   return event.defaultPrevented;
+};
+// The Save and Library controls keep focus after closing. Exercise delayed
+// writes against a real editing gesture only after returning to the canvas.
+const focusCanvas = () => {
+  const area = document.querySelector<HTMLElement>(".canvas-area")!;
+  area.focus({ preventScroll: true });
+  expect(document.activeElement).toBe(area);
 };
 const archives = () => [...factory.records()].filter(([id]) => id.startsWith("saved_label_"))
   .map(([id, raw]) => ({ id, raw: String(raw), doc: ExportedLabelTemplateSchema.parse(JSON.parse(String(raw))) }));
@@ -379,6 +382,7 @@ describe("Deleting a saved label", () => {
   it("keeps undo, redo, cancelled and rejected saves protected even at the deleted position", async () => {
     const start = await rectangle();
     await archive();
+    focusCanvas();
     await key("ArrowDown");
     await key("ArrowDown", "keyup");
     expect(top()).toBe(start + 1);
@@ -707,7 +711,10 @@ describe("Deleting a saved label", () => {
 describe("Submitted library content and pending keyboard movement", () => {
   const notice = () => control(".saved-notice")?.textContent?.trim();
   const later = "已保存，后续修改尚未保存。";
-  const down = (repeat = false) => key("ArrowDown", "keydown", repeat);
+  const down = (repeat = false) => {
+    if (!repeat) focusCanvas();
+    return key("ArrowDown", "keydown", repeat);
+  };
   const releaseKey = () => key("ArrowDown", "keyup");
   const closeSave = ".save-dialog .dialog-close";
   const copy = ".save-dialog .copy";
@@ -724,6 +731,30 @@ describe("Submitted library content and pending keyboard movement", () => {
     expect(document.activeElement).toBe(control(save));
     return finish;
   };
+
+  it.each(["Escape", "close"] as const)("keeps a pending write and the selection intact on the Save button after %s", async exit => {
+    const a = await rectangle();
+    const finish = await waiting(exit);
+    const selected = canvas.getActiveObject();
+    expect(selected).toBeTruthy();
+    for (const k of ["ArrowDown", "ArrowLeft", "Delete", "Backspace"]) {
+      expect(await key(k)).toBe(false);
+      await key(k, "keyup");
+      expect(document.activeElement).toBe(control(save));
+      expect(canvas.getActiveObject()).toBe(selected);
+      expect(top()).toBe(a);
+    }
+    await finish();
+    expect(archives()[0].doc.canvas.objects[0].top).toBe(a);
+    expectDirty(false);
+    await down();
+    await releaseKey();
+    expect(top()).toBe(a + 1);
+    expectDirty(true);
+    await click(undo);
+    expect(top()).toBe(a);
+    expectDirty(false);
+  });
 
   it.each(["Escape", "close"] as const)("protects B across a real A write after %s, then saves and reopens B", async exit => {
     const a = await rectangle();
@@ -853,6 +884,7 @@ describe("Submitted library content and pending keyboard movement", () => {
     await down();
     const finish = await waiting();
     if (early) await finish();
+    focusCanvas();
     await key("ArrowUp");
     if (!early) await finish();
     await releaseKey();
@@ -967,7 +999,7 @@ describe("Submitted library content and pending keyboard movement", () => {
     await shortcut("a");
     expect(canvas.getActiveObjects()).toHaveLength(2);
     if (grouped) {
-      await shortcut("g");
+      await click('.edit-strip [data-edit="group"]');
       expect(canvas.getObjects()).toHaveLength(1);
     }
     const finish = await waiting();
@@ -1025,6 +1057,7 @@ describe("Submitted library content and pending keyboard movement", () => {
       await newLabel();
       await click(library);
       await click(".card:has(.batch) .thumb");
+      focusCanvas();
       document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", {
         key: "a", ctrlKey: true, bubbles: true, cancelable: true,
       }));

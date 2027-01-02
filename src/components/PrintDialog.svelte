@@ -1758,6 +1758,7 @@
             <div class="stepper" role="group" aria-label={labels.copies}>
               <button
                 type="button"
+                tabindex="-1"
                 aria-label={labels.decreaseCopies}
                 disabled={copies <= MIN_PRINT_QUANTITY}
                 {...stepButton(() => stepCopies(-1))}
@@ -1785,6 +1786,7 @@
                 }} />
               <button
                 type="button"
+                tabindex="-1"
                 aria-label={labels.increaseCopies}
                 disabled={copies >= MAX_PRINT_QUANTITY}
                 {...stepButton(() => stepCopies(1))}

@@ -205,7 +205,8 @@ describe("library window text", () => {
     expect(zh.exportPng).toBe("导出 PNG");
     expect(zh.copyLink).toBe("复制链接");
     expect(zh.moreActions).toBe("更多操作");
-    expect(zh.importJson).toBe("导入 JSON");
+    expect(zh.importLabel).toBe("导入标签");
+    expect(zh.importHint).toBe("支持导入单个标签、纸张模板及标签库备份。");
     expect(zh.empty).toMatch(/尚未保存标签/);
     expect(zh.sortLabel).toBe("排序");
     expect(zh.sortAria).toBe("已存标签的排列顺序");
@@ -237,7 +238,8 @@ describe("library window text", () => {
     expect(en.exportPng).toBe("Export PNG");
     expect(en.copyLink).toBe("Copy link");
     expect(en.moreActions).toBe("More actions");
-    expect(en.importJson).toBe("Import JSON");
+    expect(en.importLabel).toBe("Import label");
+    expect(en.importHint).toBe("Import a label, a paper template, or a library backup.");
     expect(en.empty).toMatch(/No saved labels yet/);
     expect(en.sortLabel).toBe("Sort");
     expect(en.sortAria).toBe("Order of saved labels");
@@ -262,11 +264,18 @@ describe("library window text", () => {
       ]).size).toBe(4);
     }
 
-    expect(libraryText.zh_cn.sortDateDesc).toBe("保存时间：从新到旧");
-    expect(libraryText.zh_cn.sortTitleAsc).toContain("A–Z");
-    expect(libraryText.en.sortDateDesc).toBe("Save time: newest first");
-    expect(libraryText.en.sortTitleAsc).toContain("A–Z");
-    expect(libraryText.en.sortTitleDesc).toContain("Z–A");
+    expect(libraryText.zh_cn).toMatchObject({
+      sortDateDesc: "从新到旧",
+      sortDateAsc: "从旧到新",
+      sortTitleAsc: "升序（A–Z）",
+      sortTitleDesc: "降序（Z–A）",
+    });
+    expect(libraryText.en).toMatchObject({
+      sortDateDesc: "Newest first",
+      sortDateAsc: "Oldest first",
+      sortTitleAsc: "Ascending (A–Z)",
+      sortTitleDesc: "Descending (Z–A)",
+    });
     expect(libraryText.en.sortSaveFailed).toMatch(/could not be saved/);
     expect(libraryText.en.sortSaveFailed).not.toMatch(cjk);
   });

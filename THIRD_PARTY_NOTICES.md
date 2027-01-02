@@ -511,7 +511,7 @@ SOFTWARE.
 
 ## Hugeicons Free Stroke Rounded
 
-The interface uses 68 selected SVG outlines from
+The interface uses 67 selected SVG outlines from
 [@hugeicons/core-free-icons 4.5.0](https://www.npmjs.com/package/@hugeicons/core-free-icons/v/4.5.0).
 Export names and geometry are recorded in src/icons/hugeicons.ts.
 The straight paper shape uses the central rectangle of ApiGatewayIcon,

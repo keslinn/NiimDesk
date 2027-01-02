@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, tick } from "svelte";
 import { createClassComponent } from "svelte/legacy";
 import { fromStore, get, writable } from "svelte/store";
-import LibraryDialog from "./LibraryDialog.svelte";
+import LibraryDialog, { type LibraryImportResult } from "./LibraryDialog.svelte";
 import {
   libraryText,
   type LibraryBackupFailure,
@@ -15,6 +15,7 @@ import { ImportFileError } from "$/utils/import_safety";
 import { LibraryProblemError, type LibraryProblem } from "$/utils/library_problems";
 import type { FileExportOutcome } from "$/utils/file_export";
 import { LocalStoragePersistence, type LoadedLabelTemplate } from "$/utils/persistence";
+import type { ArchiveTarget } from "$/utils/persistence";
 import type { ExportedLabelTemplate } from "$/types";
 import { appConfig, setSavedLabelsSortMode } from "$/utils/app_config_store";
 
@@ -45,7 +46,8 @@ type MountOptions = {
     | { status: "superseded" }
     | { status: "failed"; problem: LibraryProblem }
   >;
-  onImport?: (paperOnly?: boolean) => void | Promise<number | void>;
+  onImport?: () => void | Promise<LibraryImportResult | void>;
+  linkedArchive?: ArchiveTarget;
 };
 
 let mounted: ReturnType<typeof createClassComponent> | undefined;
@@ -84,6 +86,7 @@ const mountDialog = (options: MountOptions = {}) => {
       hasDefault: options.hasDefault ?? false,
       labels: options.labels ?? libraryText.zh_cn,
       batchRowCount: 3,
+      linkedArchive: options.linkedArchive,
       onReadDefault: async () => options.hasDefault ? "old" : null,
       onSetDefault: options.onSetDefault ?? (() => true),
       onRemoveDefault: options.onRemoveDefault ?? (() => true),
@@ -180,20 +183,35 @@ afterEach(() => {
 });
 
 describe("LibraryDialog", () => {
-  it("distinguishes a finished paper import from opening ordinary labels", async () => {
-    const onImport = vi.fn(async (paperOnly = false) => paperOnly ? 1 : 2);
+  it("uses one import button and reports the detected content in the active language", async () => {
+    const onImport = vi.fn<() => Promise<LibraryImportResult | void>>()
+      .mockResolvedValueOnce({ kind: "paper" })
+      .mockResolvedValueOnce({ kind: "list", count: 1 })
+      .mockResolvedValueOnce({ kind: "list", count: 0 })
+      .mockResolvedValueOnce(undefined);
     mountDialog({ onImport });
     await settle();
-    await clickIo(libraryText.zh_cn.importPaper);
-    expect(onImport).toHaveBeenCalledWith(true);
-    expect(notice()?.textContent).toContain(libraryText.zh_cn.paperImported);
-    mounted!.$set({ labels: libraryText.en });
+    const { zh_cn: zh, en } = libraryText;
+    const toolbar = () => [...document.querySelectorAll(".io-row button")].map(b => b.textContent?.trim());
+    expect(toolbar()).toEqual([zh.importLabel, zh.exportCurrent, zh.moreActions]);
+    expect(ioButton(zh.importLabel).title).toBe(zh.importHint);
+    await clickIo(zh.importLabel);
+    expect(onImport).toHaveBeenCalledWith();
+    expect(notice()?.textContent).toContain(zh.paperImported);
+    mounted!.$set({ labels: en });
     await settle();
-    expect(notice()?.textContent).toContain(libraryText.en.paperImported);
-    await clickIo(libraryText.en.importJson);
-    expect(onImport).toHaveBeenLastCalledWith();
-    expect(notice()?.textContent).toContain(libraryText.en.listImported(2));
+    expect(toolbar()).toEqual([en.importLabel, en.exportCurrent, en.moreActions]);
+    expect(ioButton(en.importLabel).title).toBe(en.importHint);
+    expect(notice()?.textContent).toContain(en.paperImported);
+    await clickIo(en.importLabel);
+    expect(notice()?.textContent).toContain(en.listImported(1));
+    await clickIo(en.importLabel);
+    expect(notice()?.textContent).toContain(en.listImported(0));
+    await clickIo(en.importLabel);
+    expect(notice()).toBeNull();
+    expect(onImport.mock.calls).toEqual([[], [], [], []]);
   });
+
   it("renders the Simplified Chinese library window and accessible controls", async () => {
     mountDialog({ embeddableFontCount: 2, hasDefault: true });
     await settle();
@@ -209,7 +227,7 @@ describe("LibraryDialog", () => {
     expect(closeButton().querySelector('svg[data-hugeicon="close"][aria-hidden="true"]')).toBeTruthy();
     expect(document.querySelector(".save-row, .btn.save, .name, .link-hint, .include")).toBeNull();
     expect(document.querySelector(".default-badge")?.textContent).toBe(zh.defaultBadge);
-    expect(ioButton(zh.importJson)).toBeTruthy();
+    expect(ioButton(zh.importLabel)).toBeTruthy();
     expect(ioButton(zh.exportCurrent)).toBeTruthy();
     expect(ioButton(zh.moreActions)).toBeTruthy();
     expect(ioButton(zh.exportJson)).toBeUndefined();
@@ -248,7 +266,7 @@ describe("LibraryDialog", () => {
     expect(heading().textContent).toBe("Library");
     expect(document.querySelector(".empty")?.textContent).toBe(en.empty);
     expect(ioButton(en.exportCurrent)).toBeTruthy();
-    expect(ioButton(en.importJson)).toBeTruthy();
+    expect(ioButton(en.importLabel)).toBeTruthy();
     expect(ioButton(en.moreActions)).toBeTruthy();
     await openMore();
     expect(moreItem(en.setDefault)).toBeTruthy();
@@ -467,7 +485,7 @@ describe("LibraryDialog", () => {
     });
     await settle();
 
-    await clickIo(libraryText.zh_cn.importJson);
+    await clickIo(libraryText.zh_cn.importLabel);
     expect(error()?.textContent).toContain("车间数据.txt");
     expect(error()?.textContent).toContain(".json");
     expect(error()?.textContent).toMatch(/无法导入标签/);
@@ -486,7 +504,7 @@ describe("LibraryDialog", () => {
     });
     await settle();
 
-    await clickIo(libraryText.zh_cn.importJson);
+    await clickIo(libraryText.zh_cn.importLabel);
     expect(error()?.textContent).toContain("NotReadableError: fixture diagnostic 127");
     expect(error()?.textContent).toMatch(/无法导入标签/);
 
@@ -913,7 +931,7 @@ describe("LibraryDialog", () => {
     expect(usage().textContent).toBe(zh.usedSpaceUnavailable);
     expect(cards()).toHaveLength(1);
     expect(exportTrigger().disabled).toBe(false);
-    expect(ioButton(zh.importJson)).toBeTruthy();
+    expect(ioButton(zh.importLabel)).toBeTruthy();
     await openExport();
     expect(moreItem(zh.exportPng)).toBeTruthy();
 
@@ -1263,5 +1281,323 @@ describe("LibraryDialog more actions", () => {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
       Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
     }
+  });
+
+  const dialogTabbables = () => new Set(
+    [...document.querySelectorAll<HTMLElement>(
+      '.library-modal button, .library-modal input, .library-modal select, .library-modal textarea, .library-modal [tabindex]',
+    )].filter(element => !(element as HTMLButtonElement).disabled && element.tabIndex >= 0 &&
+      !element.closest("[hidden], .library-more-menu")),
+  );
+  const cardPress = (key: string, target: Element) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  it("keeps the empty library at five tab stops and a populated library at the current card's three actions", async () => {
+    mountDialog();
+    await settle();
+    expect(dialogTabbables().size).toBe(5);
+    mounted!.$destroy();
+    mounted = undefined;
+    document.body.innerHTML = "";
+
+    seed(Array.from({ length: 20 }, (_, index) => template(`Card ${index + 1}`, 300 - index)));
+    mountDialog();
+    await settle();
+    expect(cards()).toHaveLength(20);
+    expect(dialogTabbables().size).toBe(8);
+    const current = cards().find(card => card.querySelector<HTMLButtonElement>(".thumb")!.tabIndex === 0)!;
+    expect(current).toBeTruthy();
+    expect([...current.querySelectorAll<HTMLButtonElement>("button")].map(button => button.tabIndex))
+      .toEqual([0, 0, 0]);
+    expect([...current.querySelectorAll<HTMLButtonElement>("button")].map(button => button.className.split(" ")[0]))
+      .toEqual(["thumb", "backup", "del"]);
+    for (const card of cards()) {
+      if (card === current) continue;
+      expect([...card.querySelectorAll<HTMLButtonElement>("button")].map(button => button.tabIndex))
+        .toEqual([-1, -1, -1]);
+    }
+  });
+
+  it("moves focus between cards by their actual columns and lands safely on thumbnails from dangerous actions", async () => {
+    seed(Array.from({ length: 6 }, (_, index) => template(`Card ${index + 1}`, 600 - index)));
+    const onLoad = vi.fn(() => false);
+    const onBackup = vi.fn(() => null);
+    const onConfirmDelete = vi.fn(async () => false);
+    mountDialog({ onLoad, onBackup, onConfirmDelete });
+    await settle();
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    let columns = 4;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("card")) {
+        const index = cards().indexOf(this);
+        const top = Math.floor(index / columns) * 100;
+        const left = (index % columns) * 100;
+        return {
+          x: left, y: top, top, left, right: left + 120, bottom: top + 110, width: 120, height: 110,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      return originalRect.call(this);
+    });
+    const thumbs = () => cards().map(card => card.querySelector<HTMLButtonElement>(".thumb")!);
+    expect(cards()[0].querySelector<HTMLButtonElement>(".thumb")!.tabIndex).toBe(0);
+
+    thumbs()[0].focus();
+    expect(cardPress("ArrowRight", thumbs()[0]).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(thumbs()[1]);
+    cardPress("ArrowDown", thumbs()[1]);
+    expect(document.activeElement).toBe(thumbs()[5]);
+    cardPress("ArrowLeft", thumbs()[5]);
+    expect(document.activeElement).toBe(thumbs()[4]);
+    cardPress("ArrowUp", thumbs()[4]);
+    expect(document.activeElement).toBe(thumbs()[0]);
+    await settle();
+    expect(thumbs()[0].tabIndex).toBe(0);
+    expect(thumbs()[1].tabIndex).toBe(-1);
+
+    // Switching from Delete or Backup always lands on the target thumbnail.
+    const firstDelete = cards()[0].querySelector<HTMLButtonElement>(".del")!;
+    firstDelete.focus();
+    cardPress("ArrowRight", firstDelete);
+    expect(document.activeElement).toBe(thumbs()[1]);
+    const firstBackup = cards()[0].querySelector<HTMLButtonElement>(".backup")!;
+    firstBackup.focus();
+    cardPress("ArrowDown", firstBackup);
+    expect(document.activeElement).toBe(thumbs()[4]);
+
+    // A layout change to two columns updates the vertical step immediately.
+    columns = 2;
+    thumbs()[0].focus();
+    cardPress("ArrowDown", thumbs()[0]);
+    expect(document.activeElement).toBe(thumbs()[2]);
+    // A single column moves vertically only and ignores left/right.
+    columns = 1;
+    thumbs()[0].focus();
+    cardPress("ArrowDown", thumbs()[0]);
+    expect(document.activeElement).toBe(thumbs()[1]);
+    expect(cardPress("ArrowRight", thumbs()[1]).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(thumbs()[1]);
+    expect(onLoad).not.toHaveBeenCalled();
+    expect(onBackup).not.toHaveBeenCalled();
+    expect(onConfirmDelete).not.toHaveBeenCalled();
+  });
+
+  it("uses the responsive card columns when layout geometry is unavailable", async () => {
+    seed(Array.from({ length: 5 }, (_, index) => template(`Card ${index + 1}`, 500 - index)));
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 });
+    try {
+      mountDialog();
+      await settle();
+      const thumbs = () => cards().map(card => card.querySelector<HTMLButtonElement>(".thumb")!);
+      thumbs()[0].focus();
+      cardPress("ArrowDown", thumbs()[0]);
+      expect(document.activeElement).toBe(thumbs()[3]);
+
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+      window.dispatchEvent(new Event("resize"));
+      await settle();
+      thumbs()[0].focus();
+      cardPress("ArrowDown", thumbs()[0]);
+      expect(document.activeElement).toBe(thumbs()[1]);
+      cardPress("ArrowRight", thumbs()[1]);
+      expect(document.activeElement).toBe(thumbs()[1]);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
+
+  it("keeps the current card identity and editing badge through sorting without invoking card actions", async () => {
+    seed([
+      template("Alpha", 100),
+      template("Bravo", 200),
+      template("Charlie", 300),
+      template("Delta", 400),
+    ]);
+    const loaded = await LocalStoragePersistence.loadLabelsCoordinated();
+    const charlie = loaded.labels.find(label => label.title === "Charlie")!;
+    const onLoad = vi.fn(() => false);
+    const onBackup = vi.fn(() => null);
+    const onConfirmDelete = vi.fn(async () => false);
+    mountDialog({ linkedArchive: charlie, onLoad, onBackup, onConfirmDelete });
+    await settle();
+    expect(cardTitles()).toEqual(["Delta", "Charlie", "Bravo", "Alpha"]);
+    const charlieCard = () => cards().find(card => card.querySelector(".info b")?.textContent === "Charlie")!;
+    expect(charlieCard().querySelector(".editing-badge")).toBeTruthy();
+    const charlieThumb = charlieCard().querySelector<HTMLButtonElement>(".thumb")!;
+    charlieThumb.focus();
+    await settle();
+    expect(charlieThumb.tabIndex).toBe(0);
+
+    chooseSort("title_asc");
+    await settle();
+    expect(cardTitles()).toEqual(["Alpha", "Bravo", "Charlie", "Delta"]);
+    expect(document.activeElement).toBe(charlieThumb);
+    expect(charlieCard().querySelector(".thumb")).toBe(charlieThumb);
+    for (const card of cards()) {
+      const expected = card === charlieCard() ? 0 : -1;
+      expect([...card.querySelectorAll<HTMLButtonElement>("button")].map(button => button.tabIndex))
+        .toEqual([expected, expected, expected]);
+    }
+    expect(cards().filter(card => card.querySelector(".editing-badge"))).toEqual([charlieCard()]);
+    expect(onLoad).not.toHaveBeenCalled();
+    expect(onBackup).not.toHaveBeenCalled();
+    expect(onConfirmDelete).not.toHaveBeenCalled();
+  });
+
+  it("keeps imported cards, delete neighbors, empty state and cancellation reachable", async () => {
+    let confirmDelete = false;
+    const onImport = vi.fn(async () => {
+      seed([template("Imported", 500)]);
+      return { kind: "list" as const, count: 1 };
+    });
+    const onConfirmDelete = vi.fn(async () => confirmDelete);
+    mountDialog({ onImport, onConfirmDelete });
+    await settle();
+    const importButton = ioButton(libraryText.zh_cn.importLabel);
+    importButton.focus();
+    importButton.click();
+    await settle();
+    expect(cards()).toHaveLength(1);
+    expect(document.activeElement).toBe(importButton);
+    expect(document.querySelector<HTMLButtonElement>(".card .thumb")!.tabIndex).toBe(0);
+
+    mounted!.$destroy();
+    mounted = undefined;
+    document.body.innerHTML = "";
+    localStorage.clear();
+    seed([
+      template("First", 300),
+      template("Second", 200),
+      template("Third", 100),
+    ]);
+    mountDialog({ onConfirmDelete });
+    await settle();
+    expect(cardTitles()).toEqual(["First", "Second", "Third"]);
+    const secondDelete = () => cards()[1].querySelector<HTMLButtonElement>(".del")!;
+    secondDelete().focus();
+    secondDelete().click();
+    await settle();
+    expect(cards()).toHaveLength(3);
+    expect(document.activeElement).toBe(secondDelete());
+    expect(secondDelete().tabIndex).toBe(0);
+
+    confirmDelete = true;
+    secondDelete().click();
+    await settle();
+    expect(cardTitles()).toEqual(["First", "Third"]);
+    expect(document.activeElement).toBe(cards()[1].querySelector(".thumb"));
+    expect(cards()[1].querySelector<HTMLButtonElement>(".thumb")!.tabIndex).toBe(0);
+    expect(cards()[0].querySelector<HTMLButtonElement>(".thumb")!.tabIndex).toBe(-1);
+
+    cards()[1].querySelector<HTMLButtonElement>(".del")!.click();
+    await settle();
+    expect(cardTitles()).toEqual(["First"]);
+    expect(document.activeElement).toBe(cards()[0].querySelector(".thumb"));
+    cards()[0].querySelector<HTMLButtonElement>(".del")!.click();
+    await settle();
+    expect(cards()).toHaveLength(0);
+    expect(document.activeElement).toBe(moreTrigger());
+    expect(dialogTabbables().size).toBe(5);
+  });
+
+  it("keeps a pending deletion's disabled card actions out of Tab wrapping and restores the three entries", async () => {
+    seed([template("First", 300), template("Second", 200), template("Third", 100)]);
+    const stored = await LocalStoragePersistence.loadLabelsCoordinated();
+    const third = stored.labels.find(label => label.title === "Third")!;
+    let releaseDelete!: () => void;
+    const deleteGate = new Promise<void>(resolve => { releaseDelete = resolve; });
+    const originalDelete = LocalStoragePersistence.deleteLabel.bind(LocalStoragePersistence);
+    const remove = vi.spyOn(LocalStoragePersistence, "deleteLabel")
+      .mockImplementationOnce(async (id, raw) => {
+        await deleteGate;
+        return originalDelete(id, raw);
+      });
+    const onLoad = vi.fn(() => false);
+    const onBackup = vi.fn(() => null);
+    const onConfirmDelete = vi.fn(async () => true);
+    mountDialog({ onLoad, onBackup, onConfirmDelete });
+    await settle();
+    expect(cardTitles()).toEqual(["First", "Second", "Third"]);
+
+    const lastCard = () => cards()[2];
+    const lastThumb = () => lastCard().querySelector<HTMLButtonElement>(".thumb")!;
+    const lastBackup = () => lastCard().querySelector<HTMLButtonElement>(".backup")!;
+    const lastDelete = () => lastCard().querySelector<HTMLButtonElement>(".del")!;
+    lastThumb().focus();
+    await settle();
+    expect(lastThumb().tabIndex).toBe(0);
+    lastDelete().click();
+    await settle();
+    expect(onConfirmDelete).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledWith(third.id, third.storageRaw);
+    expect(lastDelete().disabled).toBe(true);
+    expect(lastDelete().getAttribute("tabindex")).toBe("0");
+
+    // While the delete is pending, the disabled action stays out of both directions.
+    closeButton().focus();
+    const backward = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
+    closeButton().dispatchEvent(backward);
+    expect(backward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(lastBackup());
+
+    const forward = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    lastBackup().dispatchEvent(forward);
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(closeButton());
+
+    // Arrow navigation still moves cards without invoking a pending or new delete.
+    lastBackup().focus();
+    const arrow = cardPress("ArrowLeft", lastBackup());
+    expect(arrow.defaultPrevented).toBe(true);
+    const moved = document.activeElement as HTMLElement;
+    expect(moved.classList.contains("thumb")).toBe(true);
+    expect(moved).not.toBe(lastThumb());
+    expect(onLoad).not.toHaveBeenCalled();
+    expect(onBackup).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledOnce();
+
+    releaseDelete();
+    await settle();
+    expect(cardTitles()).toEqual(["First", "Second"]);
+    expect(LocalStoragePersistence.loadLabels().some(row => row.title === "Third")).toBe(false);
+    expect(document.activeElement).toBe(cards()[1].querySelector(".thumb"));
+    expect([...cards()[1].querySelectorAll<HTMLButtonElement>("button")].map(button => button.tabIndex))
+      .toEqual([0, 0, 0]);
+    expect([...cards()[1].querySelectorAll<HTMLButtonElement>("button")].every(button => !button.disabled))
+      .toBe(true);
+  });
+
+  it("keeps the current card reachable through dynamic refreshes and recovers when it disappears", async () => {
+    seed([template("Alpha", 100), template("Bravo", 200)]);
+    mountDialog();
+    await settle();
+    expect(cardTitles()).toEqual(["Bravo", "Alpha"]);
+    const alphaThumb = cards()[1].querySelector<HTMLButtonElement>(".thumb")!;
+    alphaThumb.focus();
+    await settle();
+    seed([template("Charlie", 300)]);
+    mounted!.$set({ archiveRevision: 1 });
+    await settle();
+    expect(cardTitles()).toEqual(["Charlie", "Bravo", "Alpha"]);
+    expect(document.activeElement).toBe(alphaThumb);
+    expect(alphaThumb.tabIndex).toBe(0);
+    expect(cards()[0].querySelector<HTMLButtonElement>(".thumb")!.tabIndex).toBe(-1);
+
+    const loaded = await LocalStoragePersistence.loadLabelsCoordinated();
+    const alpha = loaded.labels.find(label => label.title === "Alpha")!;
+    localStorage.removeItem(alpha.id);
+    mounted!.$set({ archiveRevision: 2 });
+    await settle();
+    expect(cardTitles()).toEqual(["Charlie", "Bravo"]);
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.classList.contains("thumb")).toBe(true);
+    expect(focused.closest(".card")).toBeTruthy();
+    expect(focused.tabIndex).toBe(0);
   });
 });

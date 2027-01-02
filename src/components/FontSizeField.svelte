@@ -481,7 +481,8 @@
   }
 
   function onInputKeydown(event: KeyboardEvent) {
-    if (event.isComposing) return;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       if (disabled) return;
       event.preventDefault();
@@ -498,13 +499,6 @@
       }
       commitManual(inputEl, "enter");
       exitEditing();
-      return;
-    }
-    if (event.key === "F2") {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!editing) enterEdit(true);
-      else inputEl?.select();
       return;
     }
     if (event.key === "Escape") {
@@ -859,6 +853,7 @@
       type="button"
       class="step decrement"
       data-step="-1"
+      tabindex="-1"
       aria-label={labels.fontSizeDecrease}
       title={labels.fontSizeDecrease}
       disabled={!canDecrease}
@@ -870,6 +865,7 @@
       type="button"
       class="step increment"
       data-step="1"
+      tabindex="-1"
       aria-label={labels.fontSizeIncrease}
       title={labels.fontSizeIncrease}
       disabled={!canIncrease}

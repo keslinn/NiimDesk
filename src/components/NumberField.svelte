@@ -62,7 +62,9 @@
       input.addEventListener("input", syncInteger);
     }
     const key = (event: KeyboardEvent) => {
-      if (event.isComposing || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
       event.preventDefault();
       adjust(input, event.key === "ArrowUp" ? 1 : -1);
     };

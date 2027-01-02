@@ -5,6 +5,7 @@
   import { sequenceText } from "$/locale/sequence";
   import type { InterfaceLocale } from "$/locale/interface_language";
   import { dateTimeMenuLabels, type DateTimeMenuKind } from "$/utils/date_time_options";
+  import { focusRoving, isPlainNavKey, stepWrappedIndex } from "$/utils/roving_nav";
 
   export type ToolKind = "date" | "time" | "datetime" | "text" | "sequence" | "icon" | "barcode" | "qrcode" | "aruco" | "rect" | "circle" | "line" | "table" | "image" | "pdf" | "pdf-pages" | "zpl";
 
@@ -46,6 +47,7 @@
 
   type Tool = { kind: ToolKind; title: string; caption?: string };
   type Category = { key: "shapes" | "pdf" | "more" | "time"; title: string; items: Tool[]; plain?: boolean };
+  type TopToolKey = ToolKind | Category["key"];
   const labels = $derived(toolRailText[languageLocale]);
   const dateMenu = $derived(dateTimeMenuLabels(languageLocale));
   const tools: (Tool | Category)[] = $derived([
@@ -74,6 +76,11 @@
 
   let collapsed = $state(false);
   let category = $state<{ trigger: HTMLButtonElement; last: boolean }>();
+  let currentToolKey = $state<TopToolKey>();
+  const topToolKeys = $derived(tools.map(tool => "kind" in tool ? tool.kind : tool.key));
+  const activeToolKey = $derived(
+    currentToolKey !== undefined && topToolKeys.includes(currentToolKey) ? currentToolKey : topToolKeys[0],
+  );
   const toggleTitle = $derived(collapsed ? labels.expand : labels.collapse);
   const closeCategory = (restore = false) => {
     const trigger = category?.trigger;
@@ -88,11 +95,24 @@
     return mountHeaderMenu(menu, category.trigger, () => closeCategory(), "rail", category.last);
   });
 
-  function categoryKeys(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  function rovingKeys(event: KeyboardEvent) {
+    if (!isPlainNavKey(event)) return;
+    const current = event.currentTarget as HTMLButtonElement;
+    const container = current.closest(".tools");
+    if (!container) return;
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>(":scope > button.tool")];
+    const index = buttons.indexOf(current);
+    if (index < 0) return;
+    const axis = typeof window !== "undefined" && window.innerWidth <= 768 ? "horizontal" : "vertical";
+    const next = stepWrappedIndex(index, event.key, axis, buttons.length);
+    if (next === null) return;
     event.preventDefault();
     event.stopPropagation();
-    category = { trigger: event.currentTarget, last: event.key === "ArrowUp" };
+    if (category) closeCategory();
+    const target = buttons[next];
+    const key = (target.dataset.tool ?? target.dataset.category) as TopToolKey | undefined;
+    if (key !== undefined) currentToolKey = key;
+    focusRoving(target);
   }
 
   function menuKeys(event: KeyboardEvent & { currentTarget: HTMLDivElement }) {
@@ -117,11 +137,13 @@
     class="tool"
     type="button"
     role={inMenu ? "menuitem" : undefined}
-    tabindex={inMenu ? -1 : undefined}
+    tabindex={inMenu ? -1 : activeToolKey === tool.kind ? 0 : -1}
     data-tool={tool.kind}
     title={tool.title}
     aria-label={tool.title}
     aria-haspopup={tool.kind === "pdf-pages" ? "dialog" : undefined}
+    onfocus={inMenu ? undefined : () => { currentToolKey = tool.kind; }}
+    onkeydown={inMenu ? undefined : rovingKeys}
     onclick={() => { closeCategory(true); onAdd(tool.kind); }}
   >
     {#if !plain}
@@ -155,7 +177,10 @@
       {:else}
         {@const opened = category?.trigger.dataset.category === tool.key}
         <button type="button" class="tool category" data-category={tool.key} aria-haspopup="menu"
-          aria-expanded={opened} aria-label={tool.title} title={tool.title} onkeydown={categoryKeys}
+          aria-expanded={opened} aria-label={tool.title} title={tool.title}
+          tabindex={activeToolKey === tool.key ? 0 : -1}
+          onfocus={() => { currentToolKey = tool.key; }}
+          onkeydown={rovingKeys}
           onclick={event => { category = opened ? undefined : { trigger: event.currentTarget, last: false }; }}>
           <ControlIcon name={tool.key} size={24} />
           {#if !collapsed}

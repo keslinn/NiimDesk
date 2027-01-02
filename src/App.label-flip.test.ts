@@ -107,7 +107,7 @@ async function importTemplate(template: ExportedLabelTemplate, expectedObjects: 
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(template));
   await click(topButton(activeTopbar().library));
   const importButton = [...document.querySelectorAll<HTMLButtonElement>(".dialog button")]
-    .find(button => button.textContent!.trim() === activeLibrary().importJson)!;
+    .find(button => button.textContent!.trim() === activeLibrary().importLabel)!;
   await click(importButton);
   const discard = document.querySelector<HTMLButtonElement>(".replace-dialog .replace-danger");
   if (discard) await click(discard);

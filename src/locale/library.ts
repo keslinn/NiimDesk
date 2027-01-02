@@ -36,11 +36,9 @@ export type LibraryText = {
   readonly exportAllEmpty: (skipped: number) => string;
   readonly copyLink: string;
   readonly moreActions: string;
-  readonly importPaper: string;
-  readonly importPaperHint: string;
   readonly paperImported: string;
   readonly preprint: string;
-  readonly importJson: string;
+  readonly importLabel: string;
   readonly importHint: string;
   readonly listImported: (count: number) => string;
   readonly empty: string;
@@ -597,20 +595,18 @@ export const libraryText = {
         : `没有可导出的已保存标签；已跳过 ${skipped} 个无效或无法读取的记录。`,
     copyLink: "复制链接",
     moreActions: "更多操作",
-    importPaper: "导入纸张",
-    importPaperHint: "将制纸工具生成的 .paper.json 追加到本地标签库。",
     paperImported: "预印纸已加入本地库。点击纸张缩略图即可编辑。",
     preprint: "预印纸",
-    importJson: "导入 JSON",
-    importHint: "打开单份标签，或将标签列表追加到本地库。",
+    importLabel: "导入标签",
+    importHint: "支持导入单个标签、纸张模板及标签库备份。",
     listImported: count => count ? `已将 ${count} 份标签追加到本地库。` : "列表为空，未追加标签。",
     empty: "尚未保存标签。编辑完成后，点击顶栏「保存」。",
     sortLabel: "排序",
     sortAria: "已存标签的排列顺序",
-    sortDateDesc: "保存时间：从新到旧",
-    sortDateAsc: "保存时间：从旧到新",
-    sortTitleAsc: "标题：升序（A–Z）",
-    sortTitleDesc: "标题：降序（Z–A）",
+    sortDateDesc: "从新到旧",
+    sortDateAsc: "从旧到新",
+    sortTitleAsc: "升序（A–Z）",
+    sortTitleDesc: "降序（Z–A）",
     sortSaveFailed: "排序偏好无法保存；本页仍按所选顺序显示，刷新后可能恢复原来的顺序。",
     loadAria: (title) => `加载标签“${title}”`,
     delete: "删除",
@@ -676,22 +672,20 @@ export const libraryText = {
         : `No saved labels to export; skipped ${skipped} invalid or unreadable record${skipped === 1 ? "" : "s"}.`,
     copyLink: "Copy link",
     moreActions: "More actions",
-    importPaper: "Import paper",
-    importPaperHint: "Add a finished .paper.json file from Paper maker to the local library.",
     paperImported: "Paper added to the local library. Select its thumbnail to start editing.",
     preprint: "Preprinted",
-    importJson: "Import JSON",
-    importHint: "Open a single label or append a label list to the local library.",
+    importLabel: "Import label",
+    importHint: "Import a label, a paper template, or a library backup.",
     listImported: count => count
       ? `Added ${count} ${count === 1 ? "label" : "labels"} to the local library.`
       : "The list is empty. No labels were added.",
     empty: 'No saved labels yet. Click Save in the top bar when you finish editing.',
     sortLabel: "Sort",
     sortAria: "Order of saved labels",
-    sortDateDesc: "Save time: newest first",
-    sortDateAsc: "Save time: oldest first",
-    sortTitleAsc: "Title: ascending (A–Z)",
-    sortTitleDesc: "Title: descending (Z–A)",
+    sortDateDesc: "Newest first",
+    sortDateAsc: "Oldest first",
+    sortTitleAsc: "Ascending (A–Z)",
+    sortTitleDesc: "Descending (Z–A)",
     sortSaveFailed: "The sort preference could not be saved; this page still uses the selected order, but a refresh may restore the previous one.",
     loadAria: (title) => `Load the label “${title}”`,
     delete: "Delete",

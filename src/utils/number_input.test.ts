@@ -24,6 +24,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("cancels native modified steps without taking over plain arrows, editing or composition", () => {
+  const input = makeInput("21.1");
+  input.step = "0.5";
+  const detach = scrollPastNumber(input);
+  const blocked = (key: string, options: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, ...options, bubbles: true, cancelable: true });
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  for (const key of ["ArrowUp", "ArrowDown"]) {
+    for (const modifier of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+      expect(blocked(key, modifier)).toBe(true);
+      expect(blocked(key, { ...modifier, isComposing: true })).toBe(false);
+      expect(blocked(key, { ...modifier, keyCode: 229 })).toBe(false);
+    }
+    expect(blocked(key)).toBe(false);
+    expect(blocked(key, { shiftKey: true })).toBe(false);
+  }
+  expect(blocked("ArrowLeft", { metaKey: true })).toBe(false);
+  expect(blocked("ArrowRight", { ctrlKey: true })).toBe(false);
+  expect(blocked("a", { ctrlKey: true })).toBe(false);
+  expect(input.value).toBe("21.1");
+  input.type = "text";
+  expect(blocked("ArrowUp", { ctrlKey: true })).toBe(false);
+  input.type = "number";
+  detach();
+  expect(blocked("ArrowUp", { ctrlKey: true })).toBe(false);
+});
+
 it.each(["32", "-12.5", "0.50", "7"])(
   "selects the whole %s draft on primary double-click without editing it",
   (value) => {

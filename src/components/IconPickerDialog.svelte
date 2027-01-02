@@ -3,7 +3,7 @@
   import { focusEditorDialog } from "$/utils/device_focus";
   import { dragDialog } from "$/utils/dialog_drag";
   import { categories, counts, drawings, matches, normalize, type Category } from "$/icons/catalog";
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { iconPickerText } from "$/locale/icon_picker";
   import type { ImageImportLabels } from "$/locale/image_import";
   import { FileUtils } from "$/utils/file_utils";
@@ -16,6 +16,15 @@
   import { UserIconStoreError, userIconLibraryEmpty, userIconLoadError, userIcons } from "$/utils/user_icon_store";
   import { appConfig, setIconListMode } from "$/utils/app_config_store";
   import type { AppConfig, UserIcon } from "$/types";
+  import {
+    focusRoving,
+    gridColumns,
+    gridStepIndex,
+    isArrowKey,
+    isPlainNavKey,
+    layoutAxis,
+    stepWrappedIndex,
+  } from "$/utils/roving_nav";
 
   interface Props {
     open: boolean;
@@ -51,8 +60,15 @@
     name: string;
     code: "missing" | "conflict" | "storage" | "unknown";
   } | null>(null);
+  let dialog = $state<HTMLElement>();
+  let sourceFocusSurface: "modes" | "select" | null = null;
   let modeOverride = $state<AppConfig["iconListMode"] | null>(null);
   let modeStorageFailed = $state(false);
+  let compactLayout = $state(typeof window !== "undefined" && window.innerWidth <= 720);
+  let sourceFocus = $state<AppConfig["iconListMode"]>();
+  let categoryFocus = $state<Category>();
+  let builtinFocusId = $state<string>();
+  let ownFocusKey = $state<string>();
 
   const modes = ["both", "pack", "user"] as const;
   const mode = $derived(modeOverride ?? $appConfig.iconListMode);
@@ -62,6 +78,129 @@
   const restrictedColors = $derived(vectors.some(icon =>
     icon.categories.some(group => group === "safety" || group === "fire" || group === "chemical")
   ));
+  const activeSource = $derived(
+    sourceFocus !== undefined && modes.includes(sourceFocus) ? sourceFocus : mode,
+  );
+  const activeCategory = $derived(
+    categoryFocus !== undefined && categories.includes(categoryFocus) ? categoryFocus : category,
+  );
+  const activeBuiltinId = $derived(
+    vectors.some(icon => icon.id === builtinFocusId) ? builtinFocusId : vectors[0]?.id,
+  );
+  const ownButtonsDisabled = $derived(importing || busyVector !== undefined || deletingIndex !== undefined);
+  const builtinButtonsDisabled = $derived(deleteMode || busyVector !== undefined || importing);
+
+  const syncCompactLayout = () => {
+    const nextCompact = typeof window !== "undefined" && window.innerWidth <= 720;
+    const previousCompact = compactLayout;
+    if (nextCompact === previousCompact) {
+      compactLayout = nextCompact;
+      return;
+    }
+    const active = document.activeElement;
+    const activeInModes = active instanceof HTMLElement && Boolean(active.closest(".modes"));
+    const activeIsSelect = active instanceof HTMLSelectElement && active.id === "icon-list-mode";
+    const focusLost = !active || active === document.body || active === document.documentElement ||
+      !active.isConnected;
+    const transferFocus =
+      open && dialog &&
+      (nextCompact
+        ? activeInModes || (focusLost && sourceFocusSurface === "modes")
+        : activeIsSelect || (focusLost && sourceFocusSurface === "select"));
+    compactLayout = nextCompact;
+    if (!transferFocus) return;
+    void tick().then(() => {
+      if (!open || !dialog || compactLayout !== nextCompact) return;
+      // The browser may drop focus to the body before the resize event arrives.
+      const current = document.activeElement;
+      const currentLost = !current || current === document.body || current === document.documentElement ||
+        !current.isConnected;
+      const currentInModes = current instanceof HTMLElement && Boolean(current.closest(".modes"));
+      const currentIsSelect = current instanceof HTMLSelectElement && current.id === "icon-list-mode";
+      if (!(currentLost || (nextCompact ? currentInModes : currentIsSelect))) return;
+      if (nextCompact) {
+        const select = dialog.querySelector<HTMLSelectElement>("#icon-list-mode");
+        if (select && !select.disabled) select.focus({ preventScroll: true });
+      } else {
+        const buttons = [...dialog.querySelectorAll<HTMLButtonElement>(".modes button")];
+        const target = buttons.find(button => button.tabIndex === 0) ?? buttons[0];
+        if (target && !target.disabled) target.focus({ preventScroll: true });
+      }
+    });
+  };
+  onMount(() => {
+    syncCompactLayout();
+    window.addEventListener("resize", syncCompactLayout);
+    return () => window.removeEventListener("resize", syncCompactLayout);
+  });
+
+  const trackSourceFocus = (event: FocusEvent) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (target.closest(".modes button")) sourceFocusSurface = "modes";
+    else if (target.id === "icon-list-mode") sourceFocusSurface = "select";
+    else sourceFocusSurface = null;
+  };
+
+  const sourceKeys = (event: KeyboardEvent) => {
+    if (!isPlainNavKey(event) || compactLayout) return;
+    const current = event.currentTarget as HTMLButtonElement;
+    const group = current.closest(".modes");
+    if (!group) return;
+    const buttons = [...group.querySelectorAll<HTMLButtonElement>("button")];
+    const index = buttons.indexOf(current);
+    if (index < 0) return;
+    const next = stepWrappedIndex(index, event.key, layoutAxis(buttons, "horizontal"), buttons.length);
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    focusRoving(buttons[next]);
+  };
+
+  const categoryKeys = (event: KeyboardEvent) => {
+    if (!isPlainNavKey(event)) return;
+    const current = event.currentTarget as HTMLButtonElement;
+    const group = current.closest("nav");
+    if (!group) return;
+    const buttons = [...group.querySelectorAll<HTMLButtonElement>("button")];
+    const index = buttons.indexOf(current);
+    if (index < 0) return;
+    const fallbackAxis = compactLayout ||
+      (typeof window !== "undefined" && window.innerWidth <= 720) ? "horizontal" : "vertical";
+    const next = stepWrappedIndex(index, event.key, layoutAxis(buttons, fallbackAxis), buttons.length);
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    focusRoving(buttons[next]);
+  };
+
+  const iconGridFallbackColumns = () => {
+    const width = typeof window !== "undefined" ? window.innerWidth : 1366;
+    const compact = width <= 720;
+    const dialogWidth = Math.min(1080, width - 32);
+    const navigation = !compact && mode !== "user" ? 192 : 0;
+    const horizontalPadding = compact ? 18 : 32;
+    const available = Math.max(0, dialogWidth - navigation - horizontalPadding - 8);
+    const minimum = compact ? 74 : 88;
+    const gap = 8;
+    return Math.max(1, Math.floor((available + gap) / (minimum + gap)));
+  };
+
+  const gridKeys = (event: KeyboardEvent) => {
+    if (!isPlainNavKey(event) || !isArrowKey(event.key)) return;
+    const current = event.currentTarget as HTMLButtonElement;
+    const group = current.parentElement;
+    if (!group) return;
+    const buttons = [...group.querySelectorAll<HTMLButtonElement>("button")];
+    const index = buttons.indexOf(current);
+    if (index < 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (current.disabled) return;
+    const columns = gridColumns(buttons, iconGridFallbackColumns());
+    const next = gridStepIndex(index, event.key, columns, buttons.length);
+    if (next !== null) focusRoving(buttons[next]);
+  };
 
   $effect(() => {
     // Start at the first matching row after narrowing or clearing the results.
@@ -90,16 +229,29 @@
     });
   });
   type OwnIconView = (typeof ownIcons)[number];
+  const activeOwnKey = $derived(
+    ownIcons.some(icon => icon.key === ownFocusKey) ? ownFocusKey : ownIcons[0]?.key,
+  );
 
   $effect(() => {
     if (!open) {
       deleteMode = false;
       deletingIndex = undefined;
+      sourceFocus = undefined;
+      categoryFocus = undefined;
+      builtinFocusId = undefined;
+      ownFocusKey = undefined;
+      sourceFocusSurface = null;
       return;
     }
     let cancelled = false;
     search = "";
     category = "all";
+    sourceFocus = undefined;
+    categoryFocus = undefined;
+    builtinFocusId = undefined;
+    ownFocusKey = undefined;
+    sourceFocusSurface = null;
     drawingFailed = false;
     importFailures = [];
     importFailed = false;
@@ -172,13 +324,17 @@
   };
 
   const changeMode = (next: AppConfig["iconListMode"]) => {
+    sourceFocus = next;
     drawingFailed = false;
     modeStorageFailed = false;
     deleteFailure = null;
     deletedName = "";
     insertFailure = null;
     if (mode !== next) deleteMode = false;
-    if (next === "both") category = "all";
+    if (next === "both") {
+      category = "all";
+      categoryFocus = "all";
+    }
     try {
       setIconListMode(next);
       modeOverride = null;
@@ -202,6 +358,7 @@
 
   const removeOwn = async (icon: OwnIconView, index: number) => {
     if (importing || busyVector !== undefined || deletingIndex !== undefined) return;
+    const operationDialog = dialog;
     deletingIndex = index;
     deletedName = "";
     deleteFailure = null;
@@ -225,6 +382,31 @@
     } finally {
       deletingIndex = undefined;
     }
+    await tick();
+    if (dialog !== operationDialog) return;
+    restoreDeleteFocus();
+  };
+
+  const restoreDeleteFocus = () => {
+    if (!open || !dialog?.isConnected) return;
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body || active === document.documentElement ||
+      !active.isConnected;
+    if (!focusLost) return;
+    const candidates = [
+      ...(deleteMode ? [dialog.querySelector<HTMLButtonElement>(".delete-own")] : []),
+      dialog.querySelector<HTMLButtonElement>(".add-own"),
+      dialog.querySelector<HTMLButtonElement>(".delete-own"),
+      dialog.querySelector<HTMLInputElement>("#icon-search"),
+      dialog.querySelector<HTMLButtonElement>(".dialog-close"),
+    ];
+    const target = candidates.find((element): element is HTMLButtonElement | HTMLInputElement =>
+      Boolean(
+        element && element.isConnected && !element.disabled && element.tabIndex >= 0 &&
+        !element.closest("[hidden], [inert]")
+      )
+    );
+    if (target) focusRoving(target);
   };
 
   const pickVector = async (icon: UserIcon, builtIn = false) => {
@@ -275,6 +457,8 @@
     <div
       class="dialog"
       {@attach focusEditorDialog}
+      bind:this={dialog}
+      onfocusin={trackSourceFocus}
       data-i7-dialog="icons" role="dialog"
       aria-modal="true"
       aria-labelledby="icon-picker-title"
@@ -289,6 +473,14 @@
         <div class="modes" role="group" aria-label={labels.sourceLabel}>
           {#each modes as choice}
             <button type="button" aria-pressed={mode === choice}
+              tabindex={compactLayout ? -1 : activeSource === choice ? 0 : -1}
+              onfocus={() => {
+                if (!compactLayout) {
+                  sourceFocus = choice;
+                  sourceFocusSurface = "modes";
+                }
+              }}
+              onkeydown={sourceKeys}
               onclick={() => changeMode(choice)}>
               {choice === "both" ? labels.sourceBoth : choice === "pack" ? labels.library : labels.ownTitle}
             </button>
@@ -300,6 +492,8 @@
             id="icon-list-mode"
             value={mode}
             aria-label={labels.sourceLabel}
+            tabindex={compactLayout ? undefined : -1}
+            onfocus={() => { sourceFocusSurface = "select"; }}
             onchange={(event) => changeMode(event.currentTarget.value as AppConfig["iconListMode"])}
           >
             <option value="both">{labels.sourceBoth}</option>
@@ -312,8 +506,11 @@
         {#if mode !== "user"}
           <nav aria-label={labels.byUse}>
             {#each categories as key}
-              <button type="button" aria-pressed={category === key}
-                onclick={() => { category = key; drawingFailed = false; deleteMode = false; }}>
+              <button type="button" aria-pressed={category === key} data-category={key}
+                tabindex={activeCategory === key ? 0 : -1}
+                onfocus={() => { categoryFocus = key; }}
+                onkeydown={categoryKeys}
+                onclick={() => { categoryFocus = key; category = key; drawingFailed = false; deleteMode = false; }}>
                 <span>{labels.categories[key]}</span><small>{counts[key]}</small>
               </button>
             {/each}
@@ -439,11 +636,14 @@
                     class:delete-armed={deleteMode}
                     class:removing={deletingIndex === index}
                     type="button"
+                    tabindex={ownButtonsDisabled ? undefined : activeOwnKey === icon.key ? 0 : -1}
                     title={icon.name}
                     aria-label={deleteMode
                       ? labels.deleteOwnLabel(icon.name)
                       : labels.ownResultLabel(icon.name)}
-                    disabled={importing || busyVector !== undefined || deletingIndex !== undefined}
+                    disabled={ownButtonsDisabled}
+                    onfocus={() => { ownFocusKey = icon.key; }}
+                    onkeydown={gridKeys}
                     onclick={() => {
                       if (deleteMode) void removeOwn(icon, index);
                       else void pickVector(icon);
@@ -474,9 +674,12 @@
             <div class="icons" bind:this={gallery} aria-busy={busyVector !== undefined}>
               {#each vectors as icon (icon.id)}
                 <button class="icon-btn" type="button" data-symbol={icon.id}
+                  tabindex={builtinButtonsDisabled ? undefined : activeBuiltinId === icon.id ? 0 : -1}
                   title={[icon[nameKey], icon.code].filter(Boolean).join(" · ")}
                   aria-label={labels.resultLabel(icon[nameKey]) + (icon.code ? " · " + icon.code : "")}
-                  disabled={deleteMode || busyVector !== undefined || importing}
+                  disabled={builtinButtonsDisabled}
+                  onfocus={() => { builtinFocusId = icon.id; }}
+                  onkeydown={gridKeys}
                   onclick={() => void pickVector({ name: icon[nameKey], data: icon.data }, true)}>
                   <span class="frame">
                     <img src={"data:image/svg+xml;base64," + FileUtils.base64str(icon.data)} alt="" draggable="false" />

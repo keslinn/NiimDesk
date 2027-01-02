@@ -123,7 +123,7 @@ function templateWith(label: Record<string, unknown>, objects: unknown[], title 
 async function importTemplate(template: ExportedLabelTemplate, expectedObjects: number) {
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(template));
   await click(topButton(activeTopbar().library));
-  await click(buttonByText(activeLibrary().importJson));
+  await click(buttonByText(activeLibrary().importLabel));
   const discard = document.querySelector<HTMLButtonElement>(".replace-dialog .replace-danger");
   if (discard) await click(discard);
   await vi.waitFor(() => expect(canvas.getObjects()).toHaveLength(expectedObjects));

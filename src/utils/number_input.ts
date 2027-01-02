@@ -12,6 +12,15 @@ export function scrollPastNumber(input: HTMLInputElement) {
     }
   };
   input.addEventListener("wheel", wheel, { passive: false });
+  // Declining a modified arrow in a custom stepper still lets a native
+  // number input round to its next step and fire input/change.
+  const guardNativeStep = (event: KeyboardEvent) => {
+    if (input.type !== "number" || input.disabled || input.readOnly ||
+        event.isComposing || event.keyCode === 229) return;
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") &&
+        (event.ctrlKey || event.metaKey || event.altKey)) event.preventDefault();
+  };
+  input.addEventListener("keydown", guardNativeStep);
   // Native word selection on a number field misses the sign, decimal point
   // and right blank area. Select the live draft instead when the field is an
   // editable number input; the shared field can also render a text spinbox.
@@ -32,6 +41,7 @@ export function scrollPastNumber(input: HTMLInputElement) {
   input.addEventListener("dblclick", selectAll);
   return () => {
     input.removeEventListener("wheel", wheel);
+    input.removeEventListener("keydown", guardNativeStep);
     input.removeEventListener("pointerdown", trackPress);
     input.removeEventListener("dblclick", selectAll);
   };

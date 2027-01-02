@@ -3,6 +3,7 @@ import { on } from "svelte/events";
 
 export function mountHeaderMenu(
   menu: HTMLElement, trigger: HTMLButtonElement, close: () => void, alignment: boolean | "rail" | "above" | "document" | "printer" | "panel" = false, last = false,
+  deferredFocusRestore = false,
 ) {
   const place = () => {
     // Anchor to the connected action frame on desktop. Keep focus and dismissal on the button.
@@ -62,9 +63,10 @@ export function mountHeaderMenu(
       const restore = () => {
         if (document.activeElement === document.body && trigger.isConnected) trigger.focus({ preventScroll: true });
       };
-      // In the document menu a microtask can run before the browser's
-      // mousedown focus change. Only restore after that change has settled.
-      if (alignment === "document") window.setTimeout(restore, 0);
+      // In the document menu and the footer language menu a microtask can run
+      // before the browser's mousedown focus change. Only restore after that
+      // change has settled.
+      if (alignment === "document" || deferredFocusRestore) window.setTimeout(restore, 0);
       else void tick().then(restore);
     }
   };

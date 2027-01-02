@@ -147,6 +147,8 @@ async function selectOnly(objects: fabric.FabricObject[]) {
 }
 
 function key(letter: string, options: { shift?: boolean } = {}) {
+  const area = document.querySelector<HTMLElement>(".canvas-area")!;
+  area.focus();
   const event = new KeyboardEvent("keydown", {
     key: letter,
     ctrlKey: true,
@@ -154,7 +156,7 @@ function key(letter: string, options: { shift?: boolean } = {}) {
     bubbles: true,
     cancelable: true,
   });
-  window.dispatchEvent(event);
+  area.dispatchEvent(event);
   if (event.defaultPrevented) return;
   if (letter === "c" || letter === "x") {
     const payload = new DataTransfer();
@@ -163,12 +165,12 @@ function key(letter: string, options: { shift?: boolean } = {}) {
       cancelable: true,
     });
     Object.defineProperty(clipboardEvent, "clipboardData", { value: payload });
-    window.dispatchEvent(clipboardEvent);
+    area.dispatchEvent(clipboardEvent);
     if (clipboardEvent.defaultPrevented && payload.types.length > 0) systemClipboard = payload;
   } else if (letter === "v") {
     const clipboardEvent = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(clipboardEvent, "clipboardData", { value: systemClipboard });
-    window.dispatchEvent(clipboardEvent);
+    area.dispatchEvent(clipboardEvent);
   }
 }
 
@@ -268,7 +270,7 @@ describe("paged PDF background editing protection", () => {
     expect(page2.left).toBe(0);
   });
 
-  it("refuses grouping a page background from the shortcut, menu and properties panel before changing the label", async () => {
+  it("refuses grouping a page background from the toolbar and context menu before changing the label", async () => {
     const initialTypes = types();
     await seedPagedCanvas();
     const before = CanvasUtils.serializeCanvas(canvas);
@@ -277,7 +279,9 @@ describe("paged PDF background editing protection", () => {
     key("a");
     await settle();
     expect(canvas.getActiveObjects()).toHaveLength(3);
-    key("g");
+    const toolbarGroup = document.querySelector<HTMLButtonElement>('.edit-strip [data-edit="group"]');
+    expect(toolbarGroup?.disabled).toBe(false);
+    toolbarGroup!.click();
     await settle();
     expect(types()).toEqual(["image", "image", "rect", "textbox"]);
     expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
@@ -311,14 +315,6 @@ describe("paged PDF background editing protection", () => {
     expect(canvas.getActiveObjects()).toHaveLength(3);
     await dismissNotice();
 
-    const toolbarGroup = document.querySelector<HTMLButtonElement>(".edit-strip .group-btn");
-    expect(toolbarGroup).toBeTruthy();
-    toolbarGroup!.click();
-    await settle();
-    expect(types()).toEqual(["image", "image", "rect", "textbox"]);
-    expect(notice()?.textContent).toContain(pdfPageActionText.en.group);
-    await dismissNotice();
-
     // No blocked attempt added a history step: one Undo returns to the seed state.
     undoButton().click();
     await settle();
@@ -338,7 +334,7 @@ describe("paged PDF background editing protection", () => {
     await selectOnly([rect, text]);
     expect(document.querySelector(".edit-strip .group-btn")).toBeTruthy();
 
-    key("g");
+    document.querySelector<HTMLButtonElement>('.edit-strip [data-edit="group"]')!.click();
     await settle();
     expect(notice()).toBeNull();
     expect(types()).toEqual(["image", "image", "group"]);
@@ -583,7 +579,7 @@ describe("paged PDF background editing protection", () => {
       canvas: { version: "7.4.0", objects: [{ type: "Circle", radius: 14 }] },
     }));
     const importButton = [...document.querySelectorAll<HTMLButtonElement>("button")]
-      .find(button => button.textContent?.trim() === libraryText.en.importJson);
+      .find(button => button.textContent?.trim() === libraryText.en.importLabel);
     expect(importButton).toBeTruthy();
     importButton!.click();
     await settle();

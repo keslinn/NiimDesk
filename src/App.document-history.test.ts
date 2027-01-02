@@ -28,6 +28,7 @@ import { readImageToneSettings, writeImageToneSettings } from "./utils/image_edi
 import { CustomCanvas } from "./fabric-object/custom_canvas";
 import { FileUtils } from "./utils/file_utils";
 import { LocalStoragePersistence } from "./utils/persistence";
+import { inspectPng, PNG_PREFIX } from "./utils/preprint";
 import { BUILTIN_ICON_FONT_FAMILY } from "$/icons/material_icons";
 import { USER_ICONS_KEY } from "$/utils/user_icon_store";
 import { ImportFileError, MAX_CANVAS_OBJECTS, fabricCanvasValidationError } from "$/utils/import_safety";
@@ -61,6 +62,19 @@ async function settle() {
   await tick();
 }
 
+async function useNarrowProperties() {
+  const descriptor = Object.getOwnPropertyDescriptor(window, "innerWidth");
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+  window.dispatchEvent(new Event("resize"));
+  await settle();
+  return async () => {
+    if (descriptor) Object.defineProperty(window, "innerWidth", descriptor);
+    else Reflect.deleteProperty(window, "innerWidth");
+    window.dispatchEvent(new Event("resize"));
+    await settle();
+  };
+}
+
 const button = (selector: string) => {
   const el = document.querySelector<HTMLButtonElement>(selector);
   expect(el, selector).toBeTruthy();
@@ -76,6 +90,13 @@ const click = async (selector: string) => {
     await settle();
   }
 };
+// These history scenarios issue commands on the artwork after using other
+// controls. Returning there is a separate gesture from dismissing a dialog.
+const focusCanvas = () => {
+  const area = document.querySelector<HTMLElement>(".canvas-area")!;
+  area.focus({ preventScroll: true });
+  return area;
+};
 // Model the browser's default action for the clipboard shortcuts: keydown,
 // then a synchronous copy/cut/paste event carrying the shared system
 // clipboard. A preventDefault in keydown suppresses that default action.
@@ -87,10 +108,11 @@ function commitClipboard(event: ClipboardEvent, payload: DataTransfer) {
   if (event.defaultPrevented && payload.types.length > 0) systemClipboard = payload;
 }
 const key = (letter: string) => {
+  const area = focusCanvas();
   const event = new KeyboardEvent("keydown", {
     key: letter, ctrlKey: true, bubbles: true, cancelable: true,
   });
-  window.dispatchEvent(event);
+  area.dispatchEvent(event);
   if (event.defaultPrevented) return;
   if (letter === "c" || letter === "x") {
     const payload = new DataTransfer();
@@ -98,12 +120,12 @@ const key = (letter: string) => {
       bubbles: true, cancelable: true,
     });
     Object.defineProperty(clipboardEvent, "clipboardData", { value: payload });
-    window.dispatchEvent(clipboardEvent);
+    area.dispatchEvent(clipboardEvent);
     commitClipboard(clipboardEvent, payload);
   } else if (letter === "v") {
     const clipboardEvent = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(clipboardEvent, "clipboardData", { value: systemClipboard });
-    window.dispatchEvent(clipboardEvent);
+    area.dispatchEvent(clipboardEvent);
   }
 };
 // The context menu runs the same synchronous copy/cut/paste event through
@@ -153,14 +175,6 @@ const menuButton = (text: string) =>
   [...document.querySelectorAll<HTMLButtonElement>(".menu-btn")].find(el => el.textContent.trim() === text)!;
 const libraryMenu = () => menuButton(activeTopbar().library);
 const topbarMore = () => document.querySelector<HTMLButtonElement>(".topbar .menu-btn.more")!;
-async function openTopbarMore() {
-  const more = topbarMore();
-  if (more.getAttribute("aria-expanded") !== "true") {
-    more.click();
-    await settle();
-  }
-  return more;
-}
 const fontsMenu = () => document.querySelector<HTMLButtonElement>(".topbar-menu > .fonts-entry")!;
 const fontsMissingText = (count = 1) => activeTopbar().fontsManagerMissing(count);
 const newLabel = 'button[title="新建标签"], button[title="New label"]';
@@ -261,7 +275,7 @@ async function openTarget(source: "library" | "json" | "link") {
     if (source === "library") await click(".thumb");
     else {
       vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(target));
-      const importButton = [...document.querySelectorAll("button")].find(el => el.textContent.trim() === activeLibrary().importJson)!;
+      const importButton = [...document.querySelectorAll("button")].find(el => el.textContent.trim() === activeLibrary().importLabel)!;
       importButton.click();
     }
   }
@@ -2071,7 +2085,7 @@ it("commits a vertical midpoint resize once and leaves saved state and redo inta
     if (op === "return") mouse("mousemove", 0, 0);
     if (op === "cancel") {
       expect(text.autoHeight).toBe(false);
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       mouse("mousemove", 0, -55);
     }
     mouse("mouseup", 0, op === "resize" ? -44 : 0);
@@ -2315,7 +2329,7 @@ it("preserves auto-width mode, full content and layout through save, reopen, cop
     expect(exported.canvas.objects.at(-1)).toMatchObject({ labelDeskAutoWidth: true, text: expected.text });
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(exported));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     if (document.querySelector(discard)) await click(discard);
     await settle();
     const imported = canvas.getObjects().at(-1) as TextboxExt;
@@ -2378,7 +2392,7 @@ it("preserves the explicit fixed-width mode through save, reopen, copy and JSON"
     expect(exported.canvas.objects[0]).toMatchObject({ labelDeskAutoWidth: false, text: fixed.text });
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(exported));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     if (document.querySelector(discard)) await click(discard);
     await settle();
     const imported = canvas.item(0) as TextboxExt;
@@ -2728,7 +2742,7 @@ it("keeps legacy explicit frame widths untouched when opening templates without 
     ...target, canvas: { ...target.canvas, objects },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const [modern, legacy] = canvas.getObjects() as TextboxExt[];
   expect(modern.width).toBe(30);
@@ -2918,7 +2932,7 @@ it("tracks underline and reverse separately and restores the exact saved charact
     ...target, canvas: { ...target.canvas, objects },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const box = () => canvas.item(0) as TextboxExt;
   canvas.setActiveObject(box());
@@ -2955,7 +2969,7 @@ it("restores a saved legacy textbox and its character styles when undoing a rect
     ...target, canvas: { ...target.canvas, objects },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   await saveAndViewLibrary();
   await vi.waitFor(() => expect(document.querySelector(".dialog .card")).toBeTruthy());
@@ -2971,7 +2985,7 @@ it("restores a saved legacy textbox and its character styles when undoing a rect
   };
   checkProtection(false);
   canvas.setActiveObject(canvas.item(0));
-  for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "ArrowRight", bubbles: true }));
+  for (const type of ["keydown", "keyup"]) focusCanvas().dispatchEvent(new KeyboardEvent(type, { key: "ArrowRight", bubbles: true }));
   await settle();
   expect(canvas.item(0).left).toBe(101);
   checkProtection(true);
@@ -3002,7 +3016,7 @@ it.each([false, true])("keeps font-driven textbox wrapping clean across real edi
     JSON.stringify({ ...target, canvas: { ...target.canvas, objects } }),
   );
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const box = () => canvas.item(1) as TextboxExt;
   expect(box().textLines).toHaveLength(1);
@@ -3011,8 +3025,8 @@ it.each([false, true])("keeps font-driven textbox wrapping clean across real edi
   else canvas.setActiveObject(canvas.item(0));
   await settle();
   function arrow(key: string) {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-    window.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
   }
   arrow("ArrowRight");
   await settle();
@@ -3060,7 +3074,7 @@ it.each([false, true])("compares an explicit width to the last saved frame after
     ...target, label: { ...target.label, size: { width: 32, height: 168 } }, canvas: { ...target.canvas, objects },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const before = CanvasUtils.serializeCanvas(canvas);
   const box = canvas.item(0) as TextboxExt;
@@ -3102,7 +3116,7 @@ it.each([1.999998, 2.000002])("recognizes the stored frame and protects subpreci
     ...target, label: { ...target.label, size: { width: 32, height: 168 } }, canvas: { ...target.canvas, objects },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const box = canvas.item(0) as TextboxExt;
   const glyphs = vi.spyOn(FabricText.prototype, "_measureChar").mockReturnValue({ width: glyphWidth, kernedWidth: glyphWidth });
@@ -3159,7 +3173,7 @@ it.each([
     ...target, label: { ...target.label, size: { width: 32, height: 168 } }, canvas: { ...target.canvas, objects: [text] },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const width = () => canvas.item(0).width;
   const refresh = () => CanvasUtils.refreshChangedFonts(canvas, new Set([family.toLowerCase()]));
@@ -3221,7 +3235,7 @@ it.each([false, true])("restores the saved font layout when undoing an unrelated
     ...target, canvas: { ...target.canvas, objects: [root, { ...rect, left: 1e-17, top: 20 }] },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   await click('[data-tool="circle"]');
   await click(undo);
@@ -3252,8 +3266,8 @@ it.each([false, true])("restores the saved font layout when undoing an unrelated
   expect(CanvasUtils.serializeCanvas(canvas)).toEqual(saved);
   if (grouped) await click('[data-tool="rect"]');
   else {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
     await settle();
   }
   const edited = CanvasUtils.serializeCanvas(canvas);
@@ -3281,7 +3295,7 @@ it.each([false, true])("undoes only the pending nudge when a group reflows befor
     ...target, canvas: { ...target.canvas, objects: [group, { ...rect, left: 32, top: 20 }] },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   if (multi) key("a");
   else canvas.setActiveObject(canvas.item(0));
@@ -3289,7 +3303,7 @@ it.each([false, true])("undoes only the pending nudge when a group reflows befor
   const initial = CanvasUtils.serializeCanvas(canvas);
   const axis = multi ? "top" : "left";
   const arrow = multi ? "ArrowDown" : "ArrowRight";
-  const nudge = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: arrow, bubbles: true }));
+  const nudge = () => focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: arrow, bubbles: true }));
   nudge();
   const moved = CanvasUtils.serializeCanvas(canvas);
   expect(moved.objects[0][axis]).toBe(initial.objects[0][axis] + 1);
@@ -3310,7 +3324,7 @@ it.each([false, true])("undoes only the pending nudge when a group reflows befor
   const bytes = localStorage.getItem(storageKey)!;
   expect(JSON.parse(bytes).canvas).toEqual(saved);
 
-  window.dispatchEvent(new KeyboardEvent("keyup", { key: arrow, bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: arrow, bubbles: true }));
   await settle();
   const beforeNudge = structuredClone(saved);
   beforeNudge.objects[0][axis] -= multi ? 2 : 1;
@@ -3344,14 +3358,14 @@ it.each(["keyup", "clear command", "save before return"])("keeps Redo after oppo
     ...target, canvas: { ...target.canvas, objects: [group, { ...rect, left: 32, top: 20 }] },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   await click('[data-tool="circle"]');
   await click(undo);
   if (finish === "clear command") key("a");
   else canvas.setActiveObject(canvas.item(0));
   await settle();
-  const arrow = (type: string, key: string) => window.dispatchEvent(new KeyboardEvent(type, { key, code: key, bubbles: true }));
+  const arrow = (type: string, key: string) => focusCanvas().dispatchEvent(new KeyboardEvent(type, { key, code: key, bubbles: true }));
   arrow("keydown", "ArrowRight");
   const refresh = () => CanvasUtils.refreshChangedFonts(canvas, new Set(["nudge font"]));
   const glyphs = vi.spyOn(FabricText.prototype, "_measureChar").mockReturnValue({ width: 2.000002, kernedWidth: 2.000002 });
@@ -3400,7 +3414,7 @@ it.each([0, 1e-17])("resolves a pending Redo using the actual keyboard displacem
     ...target, canvas: { ...target.canvas, objects: [{ type: "Rect", width: 10, height: 8, left, top: 2 }] },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   await click('[data-tool="circle"]');
   await click(undo);
@@ -3415,7 +3429,7 @@ it.each([0, 1e-17])("resolves a pending Redo using the actual keyboard displacem
   });
   button(redo).click();
   for (const key of ["ArrowRight", "ArrowLeft"]) {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   }
   expect(canvas.item(0).left).toBe(0);
   held.release();
@@ -4729,7 +4743,7 @@ it("rejects invalid file rasters before replacing the current edit or touching i
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify({
       ...target, label: { ...target.label, size },
     }));
-    [...document.querySelectorAll("button")].find(el => el.textContent.trim() === activeLibrary().importJson)!.click();
+    [...document.querySelectorAll("button")].find(el => el.textContent.trim() === activeLibrary().importLabel)!.click();
     await settle();
     expect(document.querySelector(".dialog .error")?.textContent).toMatch(/pixel/i);
     expect(document.querySelector(discard)).toBeNull();
@@ -5620,8 +5634,8 @@ async function openLinkedSave() {
 function libraryButtonLabel(label: string): string {
   const library = activeLibrary();
   switch (label) {
-    case "Import JSON":
-      return library.importJson;
+    case "Import label":
+      return library.importLabel;
     case "Export JSON":
       return library.exportJson;
     case "Export PNG":
@@ -5686,7 +5700,7 @@ it("keeps every document X through Top alignment, export, deselection and histor
     JSON.stringify({ ...target, canvas: { ...target.canvas, objects } }),
   );
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const label = { printDirection: "left" as const, dpmm: 8, size: { width: 320, height: 168 } };
   const original = CanvasUtils.serializeCanvas(canvas).objects;
@@ -5716,7 +5730,7 @@ it("keeps every document X through Top alignment, export, deselection and histor
   expect(aligned[1]).toEqual(original[1]);
   await pressEditButton(activeProps().alignObjectsAction(activeProps().align.top));
   expect(await exportObjects()).toEqual(aligned);
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await settle();
   expect(canvas.getActiveObject()).toBeUndefined();
   expect.soft(CanvasUtils.serializeCanvas(canvas).objects.map(object => object.left)).toEqual(xs);
@@ -5805,7 +5819,7 @@ it("backs up a library archive as complete JSON without loading it or changing t
   Object.assign(document.fonts, { add() {}, delete() {} });
   try {
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(downloaded));
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     await click(discard);
     await vi.waitFor(() => expect(chip()).toContain("Archive backup"));
     expect(canvas.getObjects()).toHaveLength(1);
@@ -5898,7 +5912,7 @@ it("checks the default version again after choosing attachments and preserves th
   const csv = { data: "SKU,$times\nA,2\nB,0\nC,3" };
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify({ ...target, csv }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   await click('[data-tool="line"]');
   const draft = CanvasUtils.serializeCanvas(canvas);
@@ -6335,7 +6349,7 @@ it("localizes an oversized raster import with exact dimensions, limits, path and
 
   await pressEditorButton("Library");
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(bad));
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await settle();
 
   const shown = () => document.querySelector(".dialog .error")?.textContent ?? "";
@@ -6393,7 +6407,7 @@ it("localizes an invalid embedded font with its family and native failure name w
   try {
     await pressEditorButton("Library");
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(damaged));
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     if (document.querySelector(discard)) await click(discard);
     await vi.waitFor(() => expect(document.querySelector(".dialog .error")).toBeTruthy());
 
@@ -6457,7 +6471,7 @@ it("keeps the staged embedded-font failure and native detail through rollback", 
   try {
     await pressEditorButton("Library");
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(staged));
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     if (document.querySelector(discard)) await click(discard);
     await vi.waitFor(() => expect(document.querySelector(".dialog .error")).toBeTruthy());
 
@@ -6513,7 +6527,7 @@ it("localizes a schema-rejected embedded font with its family and full validatio
   };
   await pressEditorButton("Library");
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(damaged));
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   if (document.querySelector(discard)) await click(discard);
   await vi.waitFor(() => expect(document.querySelector(".dialog .error")).toBeTruthy());
 
@@ -6631,6 +6645,69 @@ it("localizes browser storage quota failures for save and default without partia
   }
 });
 
+it("identifies a paper, a one-label backup and an editable label through the same import button", async () => {
+  const draft = CanvasUtils.serializeCanvas(canvas);
+  // The DOM shim does not decode PNGs. Exercise real paper validation and storage.
+  const image = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAYAAAD+Bd/7AAAAIklEQVR4AWPk8Un6z4AHMDEQAEwMBAATAwHAxEAAMDEQAABUyQHFbgcJ3QAAAABJRU5ErkJggg==";
+  const paper = {
+    ...inspectPng(Uint8Array.from(atob(image), c => c.charCodeAt(0))),
+    version: 1, name: "Test stock", source: "stock.png", widthMm: 32, heightMm: 24,
+    cornerRadiusMm: 3.5, edge: "manual", shape: "rounded_rect",
+  };
+  const sheet = { format: "niimdesk-paper", version: 1, paper, png: PNG_PREFIX + image };
+  vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(async function (this: HTMLImageElement) {
+    Object.defineProperties(this, { naturalWidth: { value: 8 }, naturalHeight: { value: 6 } });
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(sheet.png);
+  const pick = vi.spyOn(FileUtils, "pickAndReadSingleTextFile")
+    .mockResolvedValueOnce(JSON.stringify(sheet))
+    .mockResolvedValueOnce(JSON.stringify([target]))
+    .mockResolvedValueOnce(JSON.stringify(target));
+  await pressEditorButton("Library");
+  await pressEditorButton("Import label");
+  const feedback = () => document.querySelector(".library-modal .notice")?.textContent;
+  await vi.waitFor(() => expect(feedback()).toContain(activeLibrary().paperImported));
+  const saved = LocalStoragePersistence.loadLabels();
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({
+    label: { preprint: paper }, preprintPng: sheet.png, canvas: { objects: [] },
+  });
+  await pressEditorButton("Import label");
+  await vi.waitFor(() => expect(feedback()).toContain(activeLibrary().listImported(1)));
+  expect(LocalStoragePersistence.loadLabels().map(t => t.title).sort()).toEqual(["TargetABC", "Test stock"]);
+  expect(CanvasUtils.serializeCanvas(canvas)).toEqual(draft);
+  expect(hasUnsavedChanges()).toBe(true);
+  await pressEditorButton("Import label");
+  await vi.waitFor(() => expect(document.querySelector(discard)).toBeTruthy());
+  expect(CanvasUtils.serializeCanvas(canvas)).toEqual(draft);
+  await click(discard);
+  await vi.waitFor(() => expect(chip()).toContain(target.title));
+  expect(canvas.getObjects()).toHaveLength(1);
+  expect(LocalStoragePersistence.loadLabels()).toHaveLength(2);
+  expect(pick.mock.calls).toEqual([["json"], ["json"], ["json"]]);
+});
+
+it("keeps the library and draft intact on an invalid paper, a damaged backup and cancellation", async () => {
+  const draft = CanvasUtils.serializeCanvas(canvas);
+  const broken = { format: "niimdesk-paper", version: 1 };
+  vi.spyOn(FileUtils, "pickAndReadSingleTextFile")
+    .mockResolvedValueOnce(JSON.stringify(broken))
+    .mockResolvedValueOnce(JSON.stringify([target, broken]))
+    .mockResolvedValueOnce(null);
+  await pressEditorButton("Library");
+  const error = () => document.querySelector(".library-modal .error")?.textContent;
+  await pressEditorButton("Import label");
+  await vi.waitFor(() => expect(error()).toContain(".paper.json"));
+  await pressEditorButton("Import label");
+  await vi.waitFor(() => expect(error()).toContain("2"));
+  await pressEditorButton("Import label");
+  expect(error()).toBeUndefined();
+  expect(document.querySelector(".library-modal .notice, .replace-danger")).toBeNull();
+  expect(LocalStoragePersistence.loadLabels()).toHaveLength(0);
+  expect(CanvasUtils.serializeCanvas(canvas)).toEqual(draft);
+  expect(hasUnsavedChanges()).toBe(true);
+});
+
 it("localizes the library, its confirmation and import feedback without resetting the draft", async () => {
   await pressEditorButton("Library");
   await vi.waitFor(() => expect(document.querySelector(".dialog")).toBeTruthy());
@@ -6683,7 +6760,7 @@ it("localizes the library, its confirmation and import feedback without resettin
       expected: ".json",
     }),
   );
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await settle();
   const expectedZh = libraryText.zh_cn.problem({
     code: "import-file",
@@ -6708,7 +6785,7 @@ it("keeps a native read error's name and message through localized library impor
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockRejectedValueOnce(
     new DOMException("fixture diagnostic 127", "NotReadableError"),
   );
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await settle();
 
   const shown = () => document.querySelector(".dialog .error")?.textContent ?? "";
@@ -6801,7 +6878,7 @@ it("restores the exact geometry of a scaled selection through Top, history and a
     JSON.stringify({ ...target, canvas: { ...target.canvas, objects } }),
   );
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   // A saved rectangle keeps the authored width/height/scale relation; folding
   // it into rounded integers also changed the scaled pen.
@@ -6820,7 +6897,7 @@ it("restores the exact geometry of a scaled selection through Top, history and a
   const geometry = () => CanvasUtils.serializeCanvas(canvas, "artwork").objects;
   const before = geometry();
   await pressEditButton(activeProps().alignObjectsAction(activeProps().align.top));
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await settle();
   const aligned = geometry();
   const edges = () => canvas.getObjects().map(object => object.getBoundingRect().top);
@@ -6840,53 +6917,63 @@ it("restores the exact geometry of a scaled selection through Top, history and a
 });
 
 it("defers the narrow properties sheet until the canvas press gesture ends", async () => {
-  canvas.discardActiveObject();
-  canvas.renderAll();
-  await settle();
-  const panel = document.querySelector(".props")!;
-  const head = document.querySelector<HTMLButtonElement>(".p-head")!;
-  expect(panel.classList.contains("collapsed")).toBe(true);
+  const restore = await useNarrowProperties();
+  try {
+    canvas.discardActiveObject();
+    canvas.renderAll();
+    await settle();
+    const panel = document.querySelector(".props")!;
+    const head = document.querySelector<HTMLButtonElement>("button.p-head")!;
+    expect(panel.classList.contains("collapsed")).toBe(true);
 
-  const circle = canvas.getObjects().find(object => object.type === "circle")!;
-  const center = circle.getCenterPoint().transform(canvas.viewportTransform).scalarMultiply(canvas.getRetinaScaling());
-  const press = { clientX: center.x, clientY: center.y, bubbles: true, button: 0 };
-  canvas.upperCanvasEl.dispatchEvent(new MouseEvent("mousedown", { ...press, buttons: 1 }));
-  await settle();
-  expect(canvas.getActiveObject()).toBe(circle);
-  // Selecting on press may not resize the editor while the pointer is held:
-  // the canvas origin would move under the drag.
-  expect(panel.classList.contains("collapsed")).toBe(true);
-  expect(head.getAttribute("aria-expanded")).toBe("false");
+    const circle = canvas.getObjects().find(object => object.type === "circle")!;
+    const center = circle.getCenterPoint().transform(canvas.viewportTransform).scalarMultiply(canvas.getRetinaScaling());
+    const press = { clientX: center.x, clientY: center.y, bubbles: true, button: 0 };
+    canvas.upperCanvasEl.dispatchEvent(new MouseEvent("mousedown", { ...press, buttons: 1 }));
+    await settle();
+    expect(canvas.getActiveObject()).toBe(circle);
+    // Selecting on press may not resize the editor while the pointer is held:
+    // the canvas origin would move under the drag.
+    expect(panel.classList.contains("collapsed")).toBe(true);
+    expect(head.getAttribute("aria-expanded")).toBe("false");
 
-  document.dispatchEvent(new MouseEvent("mousemove", { ...press, clientX: center.x + 20, buttons: 1 }));
-  await settle();
-  expect(panel.classList.contains("collapsed")).toBe(true);
+    document.dispatchEvent(new MouseEvent("mousemove", { ...press, clientX: center.x + 20, buttons: 1 }));
+    await settle();
+    expect(panel.classList.contains("collapsed")).toBe(true);
 
-  document.dispatchEvent(new MouseEvent("mouseup", { ...press, clientX: center.x + 20, buttons: 0 }));
-  await settle();
-  expect(panel.classList.contains("collapsed")).toBe(false);
-  expect(head.getAttribute("aria-expanded")).toBe("true");
+    document.dispatchEvent(new MouseEvent("mouseup", { ...press, clientX: center.x + 20, buttons: 0 }));
+    await settle();
+    expect(panel.classList.contains("collapsed")).toBe(false);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+  } finally {
+    await restore();
+  }
 });
 
 it("keeps a manually collapsed properties sheet through a drag of the same selection", async () => {
-  const panel = document.querySelector(".props")!;
-  const head = document.querySelector<HTMLButtonElement>(".p-head")!;
-  const circle = canvas.getActiveObject()!;
-  expect(panel.classList.contains("collapsed")).toBe(false);
-  head.click();
-  await settle();
-  expect(panel.classList.contains("collapsed")).toBe(true);
+  const restore = await useNarrowProperties();
+  try {
+    const panel = document.querySelector(".props")!;
+    const head = document.querySelector<HTMLButtonElement>("button.p-head")!;
+    const circle = canvas.getActiveObject()!;
+    expect(panel.classList.contains("collapsed")).toBe(false);
+    head.click();
+    await settle();
+    expect(panel.classList.contains("collapsed")).toBe(true);
 
-  const center = circle.getCenterPoint().transform(canvas.viewportTransform).scalarMultiply(canvas.getRetinaScaling());
-  const press = { clientX: center.x, clientY: center.y, bubbles: true, button: 0 };
-  canvas.upperCanvasEl.dispatchEvent(new MouseEvent("mousedown", { ...press, buttons: 1 }));
-  document.dispatchEvent(new MouseEvent("mousemove", { ...press, clientX: center.x + 20, buttons: 1 }));
-  document.dispatchEvent(new MouseEvent("mouseup", { ...press, clientX: center.x + 20, buttons: 0 }));
-  await settle();
-  expect(canvas.getActiveObject()).toBe(circle);
-  // Releasing a drag of the same selection is not a new selection.
-  expect(panel.classList.contains("collapsed")).toBe(true);
-  expect(head.getAttribute("aria-expanded")).toBe("false");
+    const center = circle.getCenterPoint().transform(canvas.viewportTransform).scalarMultiply(canvas.getRetinaScaling());
+    const press = { clientX: center.x, clientY: center.y, bubbles: true, button: 0 };
+    canvas.upperCanvasEl.dispatchEvent(new MouseEvent("mousedown", { ...press, buttons: 1 }));
+    document.dispatchEvent(new MouseEvent("mousemove", { ...press, clientX: center.x + 20, buttons: 1 }));
+    document.dispatchEvent(new MouseEvent("mouseup", { ...press, clientX: center.x + 20, buttons: 0 }));
+    await settle();
+    expect(canvas.getActiveObject()).toBe(circle);
+    // Releasing a drag of the same selection is not a new selection.
+    expect(panel.classList.contains("collapsed")).toBe(true);
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    await restore();
+  }
 });
 
 it.each([1e-17, 2 ** -30])("branches history only for an effective subpixel Top move (%s)", async delta => {
@@ -6897,14 +6984,14 @@ it.each([1e-17, 2 ** -30])("branches history only for an effective subpixel Top 
     JSON.stringify({ ...target, canvas: { ...target.canvas, objects } }),
   );
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const positions = () => CanvasUtils.serializeCanvas(canvas).objects.map(({ left, top }) => [left, top]);
   async function selectAndNudge() {
     key("a");
     await settle();
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
     await settle();
   }
   await selectAndNudge();
@@ -7024,7 +7111,7 @@ it("keeps a PNG failure in the originating library even when saved labels refres
   await pressEditorButton("Export PNG");
   await vi.waitFor(() => expect(report).toHaveLength(1));
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify([target]));
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await vi.waitFor(() => expect(document.querySelector(".dialog .card")).toBeTruthy());
   report[0](null);
   await vi.waitFor(() => expect(document.querySelector(".dialog .error")?.textContent).toContain("encode"));
@@ -7087,7 +7174,7 @@ it.each(["library", "json"] as const)("keeps a saved layer immovable after openi
     const bytes = await file.text();
     expect(JSON.parse(bytes).canvas.objects.at(-1)).toMatchObject(savedLayer);
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(bytes);
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
   }
   await click('[data-zoom="actual"]');
   expect(types()).toEqual(savedTypes);
@@ -7152,8 +7239,8 @@ it("restores nested locks and keeps locked children out of the selection after u
   expect(canvas.getActiveObjects()).toEqual([free]);
   const positions = canvas.getObjects().map(object => object.getXY());
   key("a");
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-  window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
   await settle();
   expect(locked.getXY()).toEqual(positions[0]);
   expect(sibling.getXY()).toEqual(positions[2]);
@@ -7359,8 +7446,8 @@ it.each([false, true])("protects a pending linked open when selection includes a
   CanvasUtils.refreshChangedFonts(canvas, new Set(["linkean"]));
   expect(canvas.item(2).width).toBe(143);
   if (moved) {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
     await settle();
   }
   held.release();
@@ -7426,8 +7513,8 @@ it("preserves authored coordinates on both axes when a multi-selection moves and
   await click(discard);
   key("a");
   async function nudge(direction: string) {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: direction, bubbles: true }));
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: direction, bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: direction, bubbles: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: direction, bubbles: true }));
     await settle();
   }
   const snapshot = () => CanvasUtils.serializeCanvas(canvas).objects;
@@ -7534,7 +7621,7 @@ it("keeps the original Redo after a single-object drag returns to its start", as
   await click('[data-snap="smart"]');
   key("a");
   await settle();
-  for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "ArrowRight", bubbles: true }));
+  for (const type of ["keydown", "keyup"]) focusCanvas().dispatchEvent(new KeyboardEvent(type, { key: "ArrowRight", bubbles: true }));
   await settle();
   expect(canvas.item(0).left).toBe(236);
   await click(undo);
@@ -7699,8 +7786,8 @@ it("restores the exported skewed group exactly through history and a failed rest
   await click('[data-zoom="actual"]');
   await click('[data-snap="smart"]');
   key("a");
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-  window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
   await settle();
   const send = selectionPointer(1, false);
   send("start", 0, 0);
@@ -7751,7 +7838,7 @@ it("restores the exported skewed group exactly through history and a failed rest
   const importSaved = async () => {
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify({ ...target, canvas: saved }));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
   };
   await importSaved();
   await click(discard);
@@ -7858,7 +7945,7 @@ it("opens, selects and exports a legacy text group whose frame was omitted", asy
     ...target, canvas: { ...target.canvas, objects },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const group = canvas.item(0) as Group;
   const center = group.item(0).getCenterPoint().transform(canvas.viewportTransform).scalarMultiply(canvas.getRetinaScaling());
@@ -7939,7 +8026,7 @@ it("preserves the document positions of masked artwork through frame recovery, f
   async function importFile(bytes: string) {
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(bytes);
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     if (document.querySelector(discard)) await click(discard);
   }
   const verify = () => {
@@ -7996,7 +8083,7 @@ describe("restoring authored group frames", () => {
     } else {
       vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(template));
       await pressEditorButton("Library");
-      await pressEditorButton("Import JSON");
+      await pressEditorButton("Import label");
     }
     if (document.querySelector(discard)) await click(discard);
   }
@@ -8502,7 +8589,7 @@ describe("restoring authored group frames", () => {
       await open(scene(150));
       expect(textInGroup().height).toBeCloseTo(150.064);
       expect(await pick(textInGroup())).toBe(true);
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+      focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
       await vi.waitFor(() => expect(canvas.getObjects()).toHaveLength(0));
       request.release();
       await settle();
@@ -8551,10 +8638,10 @@ it.each(["edited textbox", "sibling reflow"])("preserves Redo when an inline ses
     ...target, canvas: { ...target.canvas, objects: [rect, root] },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   canvas.setActiveObject(canvas.item(0));
-  for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "ArrowRight", bubbles: true }));
+  for (const type of ["keydown", "keyup"]) focusCanvas().dispatchEvent(new KeyboardEvent(type, { key: "ArrowRight", bubbles: true }));
   await settle();
   await click(undo);
   const targetBox = (grouped ? (canvas.item(1) as Group).item(0) : canvas.item(1)) as IText;
@@ -8967,6 +9054,172 @@ function withoutNativePaste() {
 
 const editAction = (action: string) => `[data-edit="${action}"]`;
 
+it("keeps object commands local to the canvas while a launcher, toolbar or zoom button owns focus", async () => {
+  const active = canvas.getActiveObject();
+  const before = CanvasUtils.serializeCanvas(canvas);
+  const commands = [
+    { key: "Delete" }, { key: "Backspace" }, { key: "ArrowRight" }, { key: "ArrowUp", shiftKey: true },
+    { key: "d", ctrlKey: true }, { key: "d", metaKey: true }, { key: "a", ctrlKey: true },
+    { key: " ", code: "Space" }, { key: "Escape" },
+  ];
+  for (const selector of [".save-button", '[data-tool="text"]',
+    editAction("duplicate"), "[data-zoom=actual]"]) {
+    const control = document.querySelector<HTMLElement>(selector)!;
+    control.focus();
+    expect(document.activeElement, selector).toBe(control);
+    for (const init of commands) {
+      const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+      control.dispatchEvent(event);
+      expect(event.defaultPrevented, selector + init.key).toBe(false);
+      control.dispatchEvent(new KeyboardEvent("keyup", { ...init, bubbles: true }));
+    }
+    await settle();
+    expect(canvas.getActiveObject(), selector).toBe(active);
+    expect(CanvasUtils.serializeCanvas(canvas), selector).toEqual(before);
+  }
+  const area = focusCanvas();
+  area.dispatchEvent(new KeyboardEvent("keydown", { key: "d", metaKey: true, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(canvas.size()).toBe(4));
+  await click(undo);
+  expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
+});
+
+it("does not stack Save on an open select or its focused option and resumes Save when closed", async () => {
+  await click('[data-tool="rect"]');
+  const select = document.querySelector<HTMLSelectElement>("#pp-fill")!;
+  const original = select.value;
+  const before = CanvasUtils.serializeCanvas(canvas);
+  select.style.appearance = "base-select";
+  const matches = select.matches.bind(select);
+  let expanded = true;
+  vi.spyOn(select, "matches").mockImplementation(test => test === ":open" ? expanded : matches(test));
+  select.focus();
+  for (const target of [select, select.options[0]]) {
+    for (const modifier of [{ ctrlKey: true }, { metaKey: true }]) {
+      const event = new KeyboardEvent("keydown", { key: "s", ...modifier, bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      await settle();
+      expect(event.defaultPrevented).toBe(true);
+      expect(document.querySelector(".save-dialog")).toBeNull();
+      expect(select.value).toBe(original);
+      expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
+    }
+  }
+  expanded = false;
+  select.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true, cancelable: true }));
+  await settle();
+  expect(document.querySelectorAll(".save-dialog")).toHaveLength(1);
+  expect(document.activeElement).toBe(document.querySelector(".save-dialog .name input"));
+});
+
+it("steps only the focused coordinate and preserves input commands and composition", async () => {
+  const input = document.querySelector<HTMLInputElement>("#pp-x")!;
+  const active = canvas.getActiveObject()!;
+  const before = CanvasUtils.serializeCanvas(canvas);
+  const startX = Number(input.value);
+  const startY = active.top;
+  input.focus();
+  for (const init of [
+    { key: "Delete" }, { key: "Backspace" }, { key: "ArrowRight" }, { key: "d", ctrlKey: true },
+    { key: "a", metaKey: true }, { key: "ArrowDown", isComposing: true }, { key: "ArrowUp", keyCode: 229 },
+  ]) {
+    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    input.dispatchEvent(event);
+    expect(event.defaultPrevented, init.key).toBe(false);
+  }
+  // The browser would issue input/change unless the native step is cancelled.
+  for (const init of [
+    { key: "ArrowUp", altKey: true }, { key: "ArrowDown", ctrlKey: true }, { key: "ArrowUp", metaKey: true },
+  ]) {
+    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    input.dispatchEvent(event);
+    expect(event.defaultPrevented, init.key).toBe(true);
+  }
+  await settle();
+  expect(Number(input.value)).toBe(startX);
+  expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", shiftKey: true, bubbles: true, cancelable: true }));
+  await settle();
+  expect(Number(input.value)).toBeCloseTo(startX + 0.5, 6);
+  expect(active.top).toBe(startY);
+  expect(canvas.getActiveObject()).toBe(active);
+  await click(undo);
+  expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
+});
+
+it("does not treat system modifiers, composition, or consumed keys as canvas commands", async () => {
+  const active = canvas.getActiveObject();
+  const before = CanvasUtils.serializeCanvas(canvas);
+  const area = focusCanvas();
+  for (const init of [
+    { key: "Delete", shiftKey: true }, { key: "Backspace", metaKey: true }, { key: "Delete", ctrlKey: true },
+    { key: "ArrowLeft", altKey: true }, { key: "ArrowRight", ctrlKey: true },
+    { key: "ArrowUp", metaKey: true, shiftKey: true }, { key: " ", code: "Space", ctrlKey: true },
+    { key: "a", ctrlKey: true, shiftKey: true }, { key: "a", metaKey: true, altKey: true },
+    { key: "d", ctrlKey: true, isComposing: true }, { key: "d", metaKey: true, keyCode: 229 },
+    { key: "z", metaKey: true, ctrlKey: true }, { key: "z", metaKey: true, altKey: true },
+    { key: "y", ctrlKey: true, shiftKey: true }, { key: "s", ctrlKey: true, metaKey: true },
+    { key: "p", ctrlKey: true },
+  ]) {
+    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    area.dispatchEvent(event);
+    expect(event.defaultPrevented, init.key).toBe(false);
+  }
+  for (const key of ["Delete", "ArrowDown"]) {
+    area.addEventListener("keydown", e => e.preventDefault(), { once: true });
+    area.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  }
+  await settle();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(canvas.getActiveObject()).toBe(active);
+  expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
+});
+
+it("keeps incidental clipboard events native on controls and honors only explicit menu or toolbar commands", async () => {
+  const original = types();
+  const initial = canvas.getActiveObject();
+  key("c");
+  const marker = systemClipboard.getData("application/x-labeldesk-object");
+  expect(marker).toContain("labeldesk-clipboard:");
+  const leaveAlone = async (target: Element, expected = marker) => {
+    for (const action of ["copy", "cut", "paste"]) {
+      const event = new ClipboardEvent(action, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: action === "paste" ? systemClipboard : new DataTransfer() });
+      target.dispatchEvent(event);
+      expect(event.defaultPrevented, action).toBe(false);
+    }
+    await settle();
+    expect(types()).toEqual(original);
+    expect(canvas.getActiveObject()).toBe(initial);
+    expect(systemClipboard.getData("application/x-labeldesk-object")).toBe(expected);
+  };
+  const save = button(".save-button");
+  save.focus();
+  await leaveAlone(save);
+  await leaveAlone(document.body);
+  await openCanvasMenu();
+  await leaveAlone(document.activeElement!);
+  canvasMenuButton(activeCanvasMenu().copy).click();
+  await settle();
+  const copy = systemClipboard.getData("application/x-labeldesk-object");
+  expect(copy).toContain("labeldesk-clipboard:");
+  expect(copy).not.toBe(marker);
+  const paste = button(editAction("paste"));
+  paste.focus();
+  await leaveAlone(paste, copy);
+  paste.click();
+  await vi.waitFor(() => expect(types()).toEqual([...original, "circle"]));
+  // The synchronous permission must be gone after the explicit action.
+  const incidental = new ClipboardEvent("cut", { bubbles: true, cancelable: true });
+  Object.defineProperty(incidental, "clipboardData", { value: new DataTransfer() });
+  paste.dispatchEvent(incidental);
+  await settle();
+  expect(incidental.defaultPrevented).toBe(false);
+  expect(types()).toEqual([...original, "circle"]);
+  await click(undo);
+  expect(types()).toEqual(original);
+});
+
 it("allows a fresh Enter but cancels auto-repeat across the edit strip and its menus only", async () => {
   const allowed = (selector: string, repeat: boolean, key = "Enter") => {
     const event = new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true });
@@ -9184,7 +9437,7 @@ async function openEmptyLabel(width: number, height: number, extraLabel: Record<
   });
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(template));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   expect(types()).toEqual([]);
 }
@@ -9294,7 +9547,7 @@ it("keeps multiple inserted images centered through group", async () => {
   expect(selection).toBeInstanceOf(ActiveSelection);
   expectBounds(selection, { left: 88, top: 32, width: 64, height: 64 });
 
-  key("g");
+  button('.edit-strip [data-edit="group"]').click();
   await settle();
   const group = canvas.getActiveObject()!;
   expect(group.type).toBe("group");
@@ -9656,16 +9909,16 @@ it("does not paste a stale editor copy from the menu when native paste is unavai
   const chineseHint = document.querySelector(".paste-notice")!;
   expect(chineseHint).toBeTruthy();
   expect(chineseHint.textContent).toContain("无法在此处读取本次剪贴板");
-  expect(chineseHint.textContent).toContain("Ctrl+V");
-  expect(chineseHint.textContent).toContain("⌘+V");
+  expect(chineseHint.textContent).toContain("请在画布上使用系统粘贴功能");
+  expect(chineseHint.textContent).not.toMatch(/Ctrl|⌘|Cmd/);
 
   localStorage.setItem("locale", "en");
   window.dispatchEvent(new StorageEvent("storage", { key: "locale", newValue: "en" }));
   await settle();
   const englishHint = document.querySelector(".paste-notice")!;
   expect(englishHint.textContent).toContain("cannot read the current clipboard");
-  expect(englishHint.textContent).toContain("Cmd+V");
-  expect(englishHint.textContent).toContain("Windows/Linux");
+  expect(englishHint.textContent).toContain("Paste command on the canvas");
+  expect(englishHint.textContent).not.toMatch(/Ctrl|⌘|Cmd/);
 
   // The object copied in the editor is still reachable, but only through its
   // own clearly named action rather than the generic Paste.
@@ -10023,7 +10276,7 @@ it("round-trips an imported SVG vector group through the library and JSON", asyn
   // JSON reopen exercises the same whitelist and Fabric document path.
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(exported));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   if (document.querySelector(discard)) await click(discard);
   await settle();
   expect(types()).toEqual(["group"]);
@@ -10093,7 +10346,7 @@ it("keeps a source viewport clip through undo, library and JSON reopen without r
 
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(exported));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   if (document.querySelector(discard)) await click(discard);
   await settle();
   expect(types()).toEqual(["group"]);
@@ -10153,7 +10406,7 @@ it("keeps the imported viewport crop only on children that cross it", async () =
 
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(exported));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   if (document.querySelector(discard)) await click(discard);
   await settle();
   expect(types()).toEqual(["circle", "rect"]);
@@ -10266,7 +10519,7 @@ it.each([
   );
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(exported));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   if (document.querySelector(discard)) await click(discard);
   await settle();
   expect(types()).toEqual(["group"]);
@@ -10897,7 +11150,7 @@ it("never lends open image panels to a duplicate, a new selection or a resurrect
   await settle();
   closed();
   openImageFold("crop");
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
   await vi.waitFor(() => expect(canvas.getObjects()).toHaveLength(1));
   await click(undo);
   await vi.waitFor(() => expect(canvas.getObjects()).toHaveLength(2));
@@ -10950,7 +11203,7 @@ it("ignores a disabled Invert in imported images and preserves a pending flip re
   }] } };
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(legacy));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   selectObject(o => o instanceof FabricImage);
   await settle();
@@ -11518,7 +11771,7 @@ describe("label content icons", () => {
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile")
       .mockResolvedValueOnce(JSON.stringify(iconTemplate("IconImport")));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     await vi.waitFor(() => expect(document.body.textContent).toContain("retired built-in icon font"));
     expect(CanvasUtils.serializeCanvas(canvas)).toEqual(previous);
   });
@@ -11590,7 +11843,7 @@ describe("label content icons", () => {
       });
       vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(legacyTemplate));
       await pressEditorButton("Library");
-      await pressEditorButton("Import JSON");
+      await pressEditorButton("Import label");
       await vi.waitFor(() => expect(
         document.querySelector(discard) ??
         canvas.getObjects().some(object => object instanceof TextboxExt && object.text === "ASSET"),
@@ -11614,7 +11867,7 @@ describe("label content icons", () => {
         ExportedLabelTemplateSchema.parse({ ...exported, title: "LegacyMaterialReopen" }),
       ));
       await pressEditorButton("Library");
-      await pressEditorButton("Import JSON");
+      await pressEditorButton("Import label");
       await vi.waitFor(() => expect(
         document.querySelector(discard) ??
         canvas.getObjects().some(object => object instanceof TextboxExt && object.text === "ASSET"),
@@ -11776,7 +12029,7 @@ describe("own SVG icon library", () => {
     });
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(template));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     if (document.querySelector(discard)) await click(discard);
     await vi.waitFor(() => expect(canvas.getObjects()).toHaveLength(expectedTopLevel), { timeout: 15000 });
     expect(fabricCanvasValidationError(CanvasUtils.serializeCanvas(canvas).objects)).toBeNull();
@@ -11790,7 +12043,7 @@ describe("own SVG icon library", () => {
     });
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(template));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     if (document.querySelector(discard)) await click(discard);
     await settle();
     expect(types()).toEqual([]);
@@ -11857,7 +12110,7 @@ describe("own SVG icon library", () => {
 
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(exported));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     if (document.querySelector(discard)) await click(discard);
     await settle();
     expect(types()).toEqual(["group"]);
@@ -12077,7 +12330,7 @@ describe("product naming", () => {
     });
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(legacy));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     await click(discard);
 
     // Opening an old draft is not a migration: only new starter labels use the
@@ -12102,7 +12355,7 @@ describe("product naming", () => {
     });
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(legacy));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     await click(discard);
 
     expect(chip()).toContain("NiimDeck");
@@ -12191,16 +12444,21 @@ describe("product naming", () => {
 });
 
 describe("about dialog", () => {
-  const aboutItem = () => document.querySelector<HTMLButtonElement>('.document-menu [data-more="about"]')!;
   async function openAboutDialog() {
-    const more = await openTopbarMore();
-    const item = aboutItem();
+    const more = topbarMore();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    more.click();
+    await settle();
+    const item = document.querySelector<HTMLButtonElement>('.document-menu [data-more="about"]')!;
     expect(item).toBeTruthy();
-    const expected = document.documentElement.lang === "en" ? "About NiimDesk" : "关于 NiimDesk";
-    expect(item.textContent?.trim()).toBe(expected);
+    const english = document.documentElement.lang === "en";
+    expect(item.textContent?.trim()).toBe(english ? "About NiimDesk" : "关于 NiimDesk");
+    expect(item.getAttribute("aria-label")).toBe(english ? "About NiimDesk" : "关于 NiimDesk");
     expect(item.querySelector('svg[data-hugeicon="about"]')).toBeTruthy();
     item.click();
     await settle();
+    expect(document.querySelector(".document-menu")).toBeNull();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
     return more;
   }
 
@@ -12214,6 +12472,7 @@ describe("about dialog", () => {
     expect(more.getAttribute("aria-expanded")).toBe("false");
     const about = await openAboutDialog();
     expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector('[data-more="about"]')).toBeNull();
     expect(document.querySelector('[role="dialog"][aria-labelledby="about-title"]')).toBeTruthy();
     expect(document.querySelector('[role="dialog"]')?.getAttribute("lang")).toBe("zh-CN");
     expect(document.querySelector("#about-title")?.textContent).toBe("关于");
@@ -12252,7 +12511,7 @@ describe("about dialog", () => {
     await settle();
     expect(escape.defaultPrevented).toBe(true);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(more);
+    expect(document.activeElement).toBe(about);
     expect(more.getAttribute("aria-expanded")).toBe("false");
     expect(CanvasUtils.serializeCanvas(canvas)).toEqual(objects);
     expect(canvas.getActiveObject()).toBe(active);
@@ -12270,11 +12529,7 @@ describe("about dialog", () => {
     localStorage.setItem("locale", "en");
     window.dispatchEvent(new StorageEvent("storage", { key: "locale", newValue: "en" }));
     await settle();
-    expect((await openTopbarMore()).getAttribute("aria-expanded")).toBe("true");
-    const aboutEnglish = aboutItem();
-    expect(aboutEnglish.textContent?.trim()).toBe("About NiimDesk");
-    aboutEnglish.click();
-    await settle();
+    const aboutEnglish = await openAboutDialog();
     expect(document.querySelector("#about-title")?.textContent).toBe("About");
     expect(document.querySelector(".product strong img")?.getAttribute("alt")).toBe("NiimDesk");
     expect(document.querySelector(".product > strong + .edition")?.textContent?.trim()).toBe("Development Preview");
@@ -12292,6 +12547,8 @@ describe("about dialog", () => {
     closeEnglish.click();
     await settle();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(aboutEnglish);
+    expect(more.getAttribute("aria-expanded")).toBe("false");
     expect(CanvasUtils.serializeCanvas(canvas)).toEqual(objects);
     // Only the app-generated placeholder and unit follow the switch; the
     // document title, dimensions and dirty marker are unchanged.
@@ -12318,8 +12575,7 @@ it("keeps browser warnings independent, keyboard-safe and out of the document", 
   dismissTransport.focus();
   expect(document.activeElement).toBe(dismissTransport);
 
-  // Native button keys must not reach Delete, arrow nudge, Undo or the
-  // shortcuts dialog while a warning control has focus.
+  // Native button keys must not reach the artwork while a warning control has focus.
   const keydown = (key: string, options: KeyboardEventInit = {}) => {
     const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
     dismissTransport.dispatchEvent(event);
@@ -14358,15 +14614,15 @@ it("replaces the confirmed archive in place and keeps other same-named archives"
 
   const originalId = LocalStoragePersistence.loadLabels()[0].id;
   await click(".dialog .x");
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-  window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
   await settle();
   await saveAndViewLibrary("Twin");
   await vi.waitFor(() => expect(document.querySelectorAll(".dialog .card")).toHaveLength(2));
 
   await click(".dialog .x");
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-  window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
   await settle();
   expect(hasUnsavedChanges()).toBe(true);
 
@@ -14413,8 +14669,8 @@ it("keeps the draft and previous bytes on conflict and updates only after reopen
   await vi.waitFor(() => expect(document.querySelectorAll(".dialog .card")).toHaveLength(1));
 
   await click(".dialog .x");
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-  window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  focusCanvas().dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
   await settle();
   expect(hasUnsavedChanges()).toBe(true);
 
@@ -14976,7 +15232,7 @@ it("switches a barcode caption between top and bottom without changing its code 
 
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(bytes);
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   if (document.querySelector(discard)) await click(discard);
   await settle();
   expect(barcode()).toMatchObject({ textPosition: "top", fontFamily: "Georgia", text: original.text, encoding: original.encoding });
@@ -15133,7 +15389,7 @@ describe("R11 alignment menu", () => {
 
   const nudgeRight = async () => {
     for (const type of ["keydown", "keyup"]) {
-      window.dispatchEvent(new KeyboardEvent(type, { key: "ArrowRight", bubbles: true }));
+      focusCanvas().dispatchEvent(new KeyboardEvent(type, { key: "ArrowRight", bubbles: true }));
     }
     await settle();
   };
@@ -15157,7 +15413,7 @@ describe("R11 alignment menu", () => {
       ...target, label, canvas: { ...target.canvas, objects },
     }));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     await click(discard);
     key("a");
     await settle();
@@ -15212,7 +15468,7 @@ describe("R11 alignment menu", () => {
       ...target, label, canvas: { ...target.canvas, objects },
     }));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     await click(discard);
     const alignLeft = async () => {
       key("a");
@@ -15331,7 +15587,7 @@ describe("R11 alignment menu", () => {
       key("a");
       await settle();
       for (const type of ["keydown", "keyup"]) {
-        window.dispatchEvent(new KeyboardEvent(type, { key: "ArrowDown", bubbles: true }));
+        focusCanvas().dispatchEvent(new KeyboardEvent(type, { key: "ArrowDown", bubbles: true }));
       }
       await settle();
       const moved = snapshot();
@@ -15442,7 +15698,7 @@ describe("R11 alignment menu", () => {
     key("a");
     await settle();
     for (const type of ["keydown", "keyup"]) {
-      window.dispatchEvent(new KeyboardEvent(type, { key: vertical ? "ArrowRight" : "ArrowDown", bubbles: true }));
+      focusCanvas().dispatchEvent(new KeyboardEvent(type, { key: vertical ? "ArrowRight" : "ArrowDown", bubbles: true }));
     }
     await settle();
     const moved = snapshot();
@@ -15489,7 +15745,7 @@ describe("R11 alignment menu", () => {
     const moveAndUndo = async () => {
       await selectAll();
       for (const type of ["keydown", "keyup"]) {
-        window.dispatchEvent(new KeyboardEvent(type, { key: vertical ? "ArrowRight" : "ArrowDown", bubbles: true }));
+        focusCanvas().dispatchEvent(new KeyboardEvent(type, { key: vertical ? "ArrowRight" : "ArrowDown", bubbles: true }));
       }
       await settle();
       await click(undo);
@@ -15779,7 +16035,7 @@ it("excludes off-paper objects from save formats while keeping the live draft di
     ...target, title: "Scope draft", canvas: { ...target.canvas, objects },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   expect(canvas.getObjects()).toHaveLength(3);
   const before = CanvasUtils.serializeCanvas(canvas);
@@ -15911,7 +16167,7 @@ it("keeps saved font sources aligned and collects fonts from the paper-scoped co
       JSON.stringify({ ...target, canvas: { ...target.canvas, objects } }),
     );
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     await click(discard);
     expect(canvas.getObjects()).toHaveLength(2);
     expect(canvas.item(0).getBoundingRect().left + canvas.item(0).getBoundingRect().width).toBeLessThan(0);
@@ -15956,7 +16212,7 @@ it("keeps a crossing group complete while filtering its fully off-paper child an
   });
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(template));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const liveGroup = canvas.getObjects()[0] as Group;
   expect(liveGroup.getObjects()).toHaveLength(2);
@@ -15990,7 +16246,7 @@ it("updates and copies an archive with the paper-scoped template while preservin
     ...target, title: "Scope archive", canvas: { ...target.canvas, objects },
   }));
   await pressEditorButton("Library");
-  await pressEditorButton("Import JSON");
+  await pressEditorButton("Import label");
   await click(discard);
   const before = CanvasUtils.serializeCanvas(canvas);
 
@@ -16047,7 +16303,7 @@ describe("independent dates and dependent deletion", () => {
     await settle();
   };
   const del = async () => {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    focusCanvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
     await settle();
   };
   const prompt = () => document.querySelector<HTMLElement>(".replace-dialog");
@@ -16176,7 +16432,7 @@ describe("independent dates and dependent deletion", () => {
     const fromSameLabel = { ...target, canvas: file };
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(fromSameLabel));
     await pressEditorButton("Library");
-    await pressEditorButton("Import JSON");
+    await pressEditorButton("Import label");
     await click(discard);
     expect(canvas.getObjects().some(item => item.labelDeskDatePrimary === primary)).toBe(true);
     key("v");
@@ -16211,7 +16467,7 @@ describe("independent dates and dependent deletion", () => {
     await del();
     expect(prompt()?.textContent).toContain("1 个字段");
     await click(".replace-secondary");
-    key("g");
+    button('.edit-strip [data-edit="group"]').click();
     await settle();
     expect(canvas.getActiveObject()).toBeInstanceOf(Group);
     await del();
@@ -16271,7 +16527,7 @@ describe("independent dates and dependent deletion", () => {
     const { base, expiry } = await pair();
     const rect = canvas.getObjects().find(o => o.type === "rect")!;
     await pick(new ActiveSelection([rect, expiry], { canvas }));
-    key("g");
+    button('.edit-strip [data-edit="group"]').click();
     await settle();
     const group = canvas.getActiveObject() as Group;
     expect(group.size()).toBe(2);

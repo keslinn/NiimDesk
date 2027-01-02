@@ -408,7 +408,7 @@ function captureDownloadBlobs() {
 
 function libraryImportButton(panel: HTMLElement): HTMLButtonElement {
   const button = [...panel.querySelectorAll<HTMLButtonElement>("button")]
-    .find(candidate => candidate.textContent?.trim() === "Import JSON");
+    .find(candidate => candidate.textContent?.trim() === "Import label");
   expect(button).toBeTruthy();
   return button!;
 }
@@ -1090,7 +1090,7 @@ describe("multi-page PDF dialog integration", () => {
     const lib3 = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
       .find(element => element.querySelector(".io-row"))!;
     const importJson = [...lib3.querySelectorAll<HTMLButtonElement>("button")]
-      .find(button => button.textContent?.trim() === "Import JSON")!;
+      .find(button => button.textContent?.trim() === "Import label")!;
     importJson.click();
     await settle();
     if (document.querySelector(".replace-danger")) {
@@ -1519,7 +1519,7 @@ describe("multi-page PDF dialog integration", () => {
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(savedTemplate);
     let panel = await openLibraryPanel();
     const importJson = [...panel.querySelectorAll<HTMLButtonElement>("button")]
-      .find(button => button.textContent?.trim() === "Import JSON")!;
+      .find(button => button.textContent?.trim() === "Import label")!;
     importJson.click();
     await settle();
     if (document.querySelector(".replace-danger")) {
@@ -1574,7 +1574,7 @@ describe("multi-page PDF dialog integration", () => {
     vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(openedText);
     let panel = await openLibraryPanel();
     const importJson = [...panel.querySelectorAll<HTMLButtonElement>("button")]
-      .find(button => button.textContent?.trim() === "Import JSON")!;
+      .find(button => button.textContent?.trim() === "Import label")!;
     importJson.click();
     await settle();
     if (document.querySelector(".replace-danger")) {
@@ -1699,7 +1699,7 @@ describe("multi-page PDF dialog integration", () => {
       vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(text);
       const library = await openLibraryPanel();
       const importButton = [...library.querySelectorAll<HTMLButtonElement>("button")]
-        .find(button => button.textContent?.trim() === "Import JSON")!;
+        .find(button => button.textContent?.trim() === "Import label")!;
       importButton.click();
       await settle();
       if (document.querySelector(".replace-danger")) {
@@ -2144,7 +2144,9 @@ describe("multi-page PDF dialog integration", () => {
     expect(marquee.filter(object => readPdfPageMeta(object)).map(object =>
       readPdfPageMeta(object)?.sourcePage)).toEqual([1]);
     expect(marquee).toContain(sharedAfter);
-    window.dispatchEvent(new KeyboardEvent("keydown", {
+    const area = document.querySelector<HTMLElement>(".canvas-area")!;
+    area.focus();
+    area.dispatchEvent(new KeyboardEvent("keydown", {
       key: "a", ctrlKey: true, bubbles: true, cancelable: true,
     }));
     await settle();

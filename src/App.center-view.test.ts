@@ -156,7 +156,7 @@ function templateWith(
 async function importTemplate(template: ExportedLabelTemplate, expectedObjects: number) {
   vi.spyOn(FileUtils, "pickAndReadSingleTextFile").mockResolvedValueOnce(JSON.stringify(template));
   await click(topButton(activeTopbar().library));
-  await click(buttonByText(activeLibrary().importJson));
+  await click(buttonByText(activeLibrary().importLabel));
   const discard = document.querySelector<HTMLButtonElement>(".replace-dialog .replace-danger");
   if (discard) await click(discard);
   await vi.waitFor(() => expect(canvas.getObjects()).toHaveLength(expectedObjects));
@@ -258,7 +258,10 @@ describe("canvas Ctrl+wheel zoom", () => {
   function wheel(deltaY: number, options: WheelEventInit = {}) {
     const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY, ...options });
     // happy-dom's WheelEvent extends UIEvent and omits MouseEvent fields.
-    Object.assign(event, pointer, { ctrlKey: options.ctrlKey ?? true });
+    Object.assign(event, pointer, {
+      ctrlKey: options.ctrlKey ?? true, shiftKey: !!options.shiftKey,
+      altKey: !!options.altKey, metaKey: !!options.metaKey,
+    });
     document.querySelector(".canvas-area")!.dispatchEvent(event);
     return event.defaultPrevented;
   }
@@ -296,6 +299,9 @@ describe("canvas Ctrl+wheel zoom", () => {
 
   it("leaves ordinary scrolling and horizontal movement alone and converts line and page units", () => {
     expect(wheel(100, { ctrlKey: false })).toBe(false);
+    for (const extra of [{ shiftKey: true }, { altKey: true }, { metaKey: true }]) {
+      expect(wheel(100, extra)).toBe(false);
+    }
     expect(wheel(0, { deltaX: 100 })).toBe(false);
     expect(canvas.getVirtualZoom()).toBe(2);
     wheel(-3, { deltaMode: 1 });

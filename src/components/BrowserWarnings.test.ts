@@ -154,7 +154,7 @@ it.each(["zh_cn", "en"] as const)("uses real controls for optional data, fonts a
   expect(steps[1]).toContain(library.title);
   expect(steps[1]).toMatch(/批量数据|batch data/);
   expect(steps[1]).toContain(`${library.exportCurrent} → ${library.exportJson}`);
-  expect(steps[2]).toContain(library.importJson);
+  expect(steps[2]).toContain(library.importLabel);
   expect(details.textContent).toContain(labels.paperScope);
   summary.click();
   expect(details.open).toBe(false);

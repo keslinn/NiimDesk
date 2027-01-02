@@ -258,14 +258,43 @@
   let panel: HTMLDivElement;
   let panelEnd: HTMLDivElement;
   let moreBelow = $state(false);
+  let narrow = $state(typeof window !== "undefined" && window.innerWidth <= 768);
+  function syncViewportWidth() {
+    if (typeof window === "undefined") return;
+    const next = window.innerWidth <= 768;
+    if (next === narrow) return;
+    const active = document.activeElement;
+    const headerFocused = active instanceof HTMLElement && active.classList.contains("p-head");
+    narrow = next;
+    if (next && !mobileExpanded && panel && active instanceof HTMLElement &&
+        panel.contains(active) && !active.closest(".p-head")) {
+      mobileExpanded = true;
+    }
+    if (headerFocused && !next) {
+      void tick().then(() => {
+        if (!panel) return;
+        const activeNow = document.activeElement;
+        if (activeNow === null || activeNow === document.body || !panel.contains(activeNow)) {
+          panel.focus({ preventScroll: true });
+        }
+      });
+    }
+  }
   onMount(() => {
+    syncViewportWidth();
+    window.addEventListener("resize", syncViewportWidth);
     // Observing the end also covers layout changes that don't resize the panel.
-    if (typeof IntersectionObserver === "undefined") return;
+    if (typeof IntersectionObserver === "undefined") {
+      return () => window.removeEventListener("resize", syncViewportWidth);
+    }
     const observer = new IntersectionObserver(entries => {
       moreBelow = !entries[entries.length - 1].isIntersecting;
     }, { root: panel, rootMargin: "0px 0px 1px" });
     observer.observe(panelEnd);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", syncViewportWidth);
+    };
   });
 
   // History replaces the Fabric instance. Keep the native text folds mounted
@@ -2958,13 +2987,7 @@
 {#if qrNotice && noticeText}
   <QrNotice trigger={qrNotice} message={noticeText} onDismiss={() => qrNotice = undefined} />
 {/if}
-<div class="props" bind:this={panel} class:collapsed={!mobileExpanded} class:more-below={moreBelow}>
-  <button
-    class="p-head"
-    type="button"
-    aria-expanded={mobileExpanded}
-    onclick={() => (mobileExpanded = !mobileExpanded)}
-  >
+{#snippet propsHeadContent()}
     <b>{selectionSummary.title}</b>
     {#if !selection}
       <span class="roll"><ControlIcon name="paper" size={16} />
@@ -2975,7 +2998,23 @@
       {selectionSummary.status}
       <span class="chev" aria-hidden="true"><ControlIcon name={mobileExpanded ? "down" : "up"} size={16} /></span>
     </span>
-  </button>
+{/snippet}
+<div class="props" bind:this={panel} class:collapsed={!mobileExpanded} class:more-below={moreBelow}
+  tabindex="-1">
+  {#if narrow}
+    <button
+      class="p-head"
+      type="button"
+      aria-expanded={mobileExpanded}
+      onclick={() => (mobileExpanded = !mobileExpanded)}
+    >
+      {@render propsHeadContent()}
+    </button>
+  {:else}
+    <div class="p-head">
+      {@render propsHeadContent()}
+    </div>
+  {/if}
   <!-- A fixed sibling of the header. Flex order places it below every section
        without replacing the last content node when the selection changes. -->
   <div class="panel-end" bind:this={panelEnd} aria-hidden="true"></div>
@@ -4230,6 +4269,9 @@
   .paper-fold > .hint { margin: 0 0 8px; }
   .sec.empty-hint { border: none; margin-top: 0; padding-block: 6px 10px; }
   .p-head:focus-visible {
+    outline: 2px solid var(--i7-focus); outline-offset: -2px;
+  }
+  .props:focus-visible {
     outline: 2px solid var(--i7-focus); outline-offset: -2px;
   }
   .props :global(#pp-content) { font-size: 13px; }

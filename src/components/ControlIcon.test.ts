@@ -6,10 +6,11 @@ import { expect, it } from "vitest";
 import { controlIcons, type ControlIconName } from "$/icons/hugeicons";
 import ControlIcon from "./ControlIcon.svelte";
 
-it("pins the 56 approved Stroke Rounded outlines and the native select indicator", () => {
-  const original = Object.fromEntries(Object.entries(controlIcons).slice(0, 56));
+it("pins the 55 remaining approved Stroke Rounded outlines and the native select indicator", () => {
+  expect(controlIcons).not.toHaveProperty("shortcuts");
+  const original = Object.fromEntries(Object.entries(controlIcons).slice(0, 55));
   expect(createHash("sha256").update(JSON.stringify(original)).digest("hex"))
-    .toBe("70030713c359f625f228f7a8a1dbb4cab4710976192980940606335e4dfa7e45");
+    .toBe("8f37d6b22f826d7a9501101fbb348074862c6979e4fbde2daf66f045bf895b09");
   const dropdown = readFileSync("src/assets/chevron-down.svg", "utf8");
   expect(dropdown).toContain(`d="${controlIcons.down[0].d}"`);
   expect(dropdown).toContain('stroke-width="2"');
@@ -17,17 +18,17 @@ it("pins the 56 approved Stroke Rounded outlines and the native select indicator
 });
 
 it("pins the nine additional R11 outlines from Hugeicons Free 4.5.0 and reuses AlignLeft", () => {
-  const extra = Object.entries(controlIcons).slice(56, 65);
+  const extra = Object.entries(controlIcons).slice(55, 64);
   expect(extra.map(([name]) => name)).toEqual([
     "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "gapH", "gapV", "quickRow", "quickColumn",
   ]);
   expect(createHash("sha256").update(JSON.stringify(Object.fromEntries(extra))).digest("hex"))
     .toBe("0eac8a365371eb929edc6e20aa567d06931e97d37a48fcec9e039ba2b22cab9d");
-  expect(readFileSync("THIRD_PARTY_NOTICES.md", "utf8")).toContain("68 selected SVG outlines");
+  expect(readFileSync("THIRD_PARTY_NOTICES.md", "utf8")).toContain("67 selected SVG outlines");
 });
 
 it("pins the R12 ArrowDown02Icon from Hugeicons Free 4.5.0", () => {
-  expect(Object.keys(controlIcons).slice(65)).toEqual(["feed", "unlock", "paperRect"]);
+  expect(Object.keys(controlIcons).slice(64)).toEqual(["feed", "unlock", "paperRect"]);
   expect(createHash("sha256").update(JSON.stringify(controlIcons.feed)).digest("hex"))
     .toBe("3778b4bb1d2774e5f54e61ea9a19f50847b5cb3a38816890eaf0a5decd740e55");
 });

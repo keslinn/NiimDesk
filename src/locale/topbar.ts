@@ -32,7 +32,6 @@ export type TopbarLabels = {
   dataCount: (rowCount: number) => string;
   fontsManager: string;
   fontsManagerMissing: (missingCount: number) => string;
-  shortcuts: string;
   editToolbar: string;
   objectMore: string;
   rotate: string;
@@ -47,9 +46,7 @@ export type TopbarLabels = {
   lock: string;
   unlock: string;
   undo: string;
-  undoTitle: string;
   redo: string;
-  redoTitle: string;
   untitled: string;
   millimetres: string;
   dpi: string;
@@ -122,7 +119,6 @@ export const topbarText = {
     dataCount: (rowCount: number) => `数据源 (${rowCount})`,
     fontsManager: "字体管理",
     fontsManagerMissing: (missingCount: number) => `字体管理（未确认 ${missingCount} 个）`,
-    shortcuts: "键盘快捷键",
     editToolbar: "对象编辑工具栏",
     objectMore: "更多对象操作",
     rotate: "旋转",
@@ -137,9 +133,7 @@ export const topbarText = {
     lock: "锁定",
     unlock: "解锁",
     undo: "撤销",
-    undoTitle: "撤销 (Ctrl+Z)",
     redo: "重做",
-    redoTitle: "重做 (Ctrl+Shift+Z)",
     untitled: "未命名",
     millimetres: "mm",
     dpi: "dpi",
@@ -212,7 +206,6 @@ export const topbarText = {
     dataCount: (rowCount: number) => `Data source (${rowCount})`,
     fontsManager: "Font management",
     fontsManagerMissing: (missingCount: number) => `Font management (${missingCount} unconfirmed)`,
-    shortcuts: "Keyboard shortcuts",
     editToolbar: "Object editing toolbar",
     objectMore: "More object actions",
     rotate: "Rotate",
@@ -227,9 +220,7 @@ export const topbarText = {
     lock: "Lock",
     unlock: "Unlock",
     undo: "Undo",
-    undoTitle: "Undo (Ctrl+Z)",
     redo: "Redo",
-    redoTitle: "Redo (Ctrl+Shift+Z)",
     untitled: "Untitled",
     millimetres: "mm",
     dpi: "dpi",

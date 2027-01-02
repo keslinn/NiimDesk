@@ -515,3 +515,88 @@ describe("I7 view controls and independent desktop toolbar layout", () => {
     expect(rail).not.toMatch(/class="aux"|\.aux\s*\{|data-aux=/);
   });
 });
+
+describe("topbar language control", () => {
+  const source = read("src/components/TopbarLanguage.svelte");
+  const appSource = read("src/App.svelte");
+  const css = styleOf(source);
+
+  it("uses the confirmed 1x22 divider, 108px trigger and topbar-only placement", () => {
+    const sep = ruleDeclarations(css, ".locale-sep");
+    expect(sep.get("flex")).toBe("none");
+    expect(sep.get("align-self")).toBe("center");
+    expect(sep.get("width")).toBe("1px");
+    expect(sep.get("height")).toBe("22px");
+    expect(sep.get("margin-inline")).toBe("6px");
+    expect(sep.get("background")).toBe("var(--i7-divider)");
+    expect(sep.get("pointer-events")).toBe("none");
+    const trigger = ruleDeclarations(css, ".locale-trigger");
+    expect(trigger.get("width")).toBe("108px");
+    expect(trigger.get("min-width")).toBe("108px");
+    expect(trigger.get("gap")).toBe("5px");
+    expect(trigger.get("padding")).toBe("5px 5px");
+    expect(trigger.get("border")).toBe("0");
+    expect(trigger.get("border-radius")).toBe("4px");
+    expect(trigger.get("background")).toBe("transparent");
+    expect(trigger.get("color")).toBe("var(--i7-text-2)");
+    expect(trigger.get("font-size")).toBe("14px");
+    expect(trigger.get("line-height")).toBe("16px");
+    expect(trigger.get("white-space")).toBe("nowrap");
+    expect(decl(css, ".locale-trigger:hover", "background")).toBe("var(--i7-hover)");
+    expect(decl(css, '.locale-trigger[aria-expanded="true"]', "background")).toBe("var(--i7-open-bg)");
+    expect(decl(css, '.locale-trigger[aria-expanded="true"]', "color")).toBe("var(--i7-selected-text)");
+    expect(decl(css, ".locale-trigger:focus-visible", "outline")).toBe("2px solid var(--i7-focus)");
+    expect(decl(css, ".locale-trigger:focus-visible", "outline-offset")).toBe("-2px");
+
+    expect(source).toContain('<span class="locale-sep" aria-hidden="true"></span>');
+    expect(source).toContain('<ControlIcon name="language" size={16} />');
+    expect(source).toContain('<ControlIcon name="down" size={12} />');
+    expect(source).toContain('menu.style.width = width + "px"');
+    expect(source).toContain("Math.min(rect.bottom + 4");
+    // The language selector follows More in the topbar; About lives in More.
+    expect(appSource).toContain('import TopbarLanguage from "$/components/TopbarLanguage.svelte"');
+    expect(appSource).not.toContain("FooterLanguage");
+    expect(appSource).toMatch(
+      /<ControlIcon name="more" size=\{18\} \/>\{topbarLabels\.more\}<ControlIcon name="down" size=\{14\} \/>\s*<\/button>\s*<TopbarLanguage locale=\{statusLocale\}/,
+    );
+    expect(appSource).toMatch(
+      /<div class="document-menu"[\s\S]*?data-more="clear"[\s\S]*?class="menu-sep"[\s\S]*?data-more="about"/,
+    );
+    expect(appSource).not.toMatch(/data-more="language"|language-entry|language-options|footer-language/);
+  });
+
+  it("anchors the popup below the trigger and uses the rounded box with checked highlight", () => {
+    const menu = ruleDeclarations(css, ".language-menu");
+    expect(menu.get("position")).toBe("fixed");
+    expect(menu.get("overflow")).toBe("auto");
+    expect(menu.get("z-index")).toBe("120");
+    expect(menu.get("padding")).toBe("3px");
+    expect(menu.get("max-height")).toBe("calc(100dvh - 12px)");
+    expect(menu.get("display")).toBe("grid");
+    expect(menu.get("gap")).toBe("0");
+    expect(menu.get("box-sizing")).toBe("border-box");
+
+    const popup = ":global(#app .topbar-menu > .language-menu.locale-menu)";
+    expect(decl(css, popup, "border")).toBe("1px solid #afc1d7");
+    expect(decl(css, popup, "border-radius")).toBe("8px");
+    expect(decl(css, popup, "background")).toBe("var(--i7-dialog)");
+    expect(decl(css, popup, "box-shadow")).toBe("0 1px 2px #2439570c, 0 5px 14px -6px #1b34501f");
+
+    expect(decl(css, ".language-menu button", "height")).toBe("32px");
+    expect(decl(css, ".language-menu button", "padding")).toBe("0");
+    expect(decl(css, ".language-menu button", "border")).toBe("0");
+    expect(decl(css, ".language-menu button", "border-radius")).toBe("6px");
+    expect(decl(css, ".language-menu button", "font")).toBe("500 12px/1 var(--font-ui)");
+    expect(decl(css, ".language-menu button", "color")).toBe("var(--i7-text)");
+    expect(decl(css, ".language-menu button:hover", "background")).toBe("var(--i7-hover)");
+    expect(decl(css, ".language-menu button:hover", "color")).toBe("var(--i7-text)");
+    expect(decl(css, ".language-menu button:focus-visible", "outline")).toBe("2px solid var(--i7-focus)");
+    expect(decl(css, ".language-menu button:focus-visible", "outline-offset")).toBe("-2px");
+    const checked = ':global(#app .topbar-menu > .language-menu.locale-menu button:enabled[aria-checked="true"])';
+    expect(decl(css, checked, "color")).toBe("var(--i7-selected-text)");
+    expect(decl(css, checked, "background")).toBe("var(--i7-open-bg)");
+    expect(decl(css, checked, "border-color")).toBe("var(--i7-selected-border)");
+    expect(decl(css, checked, "font-weight")).toBe("600");
+    expect(1 * 2 + 3 * 2 + 32 * 2).toBe(72);
+  });
+});

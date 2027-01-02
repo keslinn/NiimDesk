@@ -1911,6 +1911,131 @@ it("F37 pairs density buttons with a read-only number and applies the selected d
   expect(vi.mocked(printLabel).mock.lastCall?.[2]).toMatchObject({ quantity: 1, density: 5 });
 });
 
+it("keeps the copies +/- controls out of the tab order while density buttons, copies input and names stay usable", async () => {
+  printerMeta.set(taskModel("B1"));
+  openDialog("", true, printDialogText.en, false);
+  await finishPreview();
+
+  const copies = document.querySelector<HTMLInputElement>("#pd-copies")!;
+  const copiesButtons = [...copies.closest(".stepper")!.querySelectorAll<HTMLButtonElement>("button")];
+  expect(copiesButtons).toHaveLength(2);
+  expect(copiesButtons.map(button => button.tabIndex)).toEqual([-1, -1]);
+  expect(copiesButtons[0].getAttribute("aria-label")).toBe(printDialogText.en.decreaseCopies);
+  expect(copiesButtons[1].getAttribute("aria-label")).toBe(printDialogText.en.increaseCopies);
+  expect(copies.tabIndex).toBe(0);
+
+  const density = document.querySelector<HTMLElement>("#pd-density")!;
+  const densityButtons = [...density.closest(".stepper")!.querySelectorAll<HTMLButtonElement>("button")];
+  expect(densityButtons).toHaveLength(2);
+  expect(densityButtons.map(button => button.tabIndex)).toEqual([0, 0]);
+  expect(density.tabIndex).toBe(-1);
+});
+
+it("keeps mouse-focused copies step buttons in their DOM neighbor order on Tab without adding them to the keyboard order", async () => {
+  connectionState.set("disconnected");
+  openDialog("", true, printDialogText.en, false);
+  await finishPreview();
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const close = dialog.querySelector<HTMLButtonElement>(".dlg-head .x")!;
+  const input = copiesInput();
+  const [minus, plus] = [...input.closest(".stepper")!.querySelectorAll<HTMLButtonElement>("button")];
+  const [densityMinus, densityPlus] = [...densityInput().closest(".stepper")!
+    .querySelectorAll<HTMLButtonElement>("button")];
+  const cancel = dialog.querySelector<HTMLButtonElement>(".foot-btns .ghost")!;
+  expect(send().disabled).toBe(true);
+  expect([minus.tabIndex, plus.tabIndex]).toEqual([-1, -1]);
+  expect([densityMinus.tabIndex, densityPlus.tabIndex]).toEqual([0, 0]);
+
+  const tabbables = () => [...dialog.querySelectorAll<HTMLElement>(
+    "button, input, select, textarea, a[href], [tabindex]",
+  )].filter(element => element.tabIndex >= 0 && !element.matches(":disabled") &&
+    !element.closest("[hidden], [inert]") && element.getClientRects().length > 0);
+  const tabFrom = (source: HTMLElement, shiftKey = false) => {
+    const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+    source.dispatchEvent(event);
+    if (event.defaultPrevented) return event;
+    // happy-dom does not move focus by itself; mirror the browser's native
+    // traversal to the adjacent enabled tabbable in document order.
+    const candidates = tabbables();
+    const next = shiftKey
+      ? [...candidates].reverse().find(item => source.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING)
+      : candidates.find(item => source.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING);
+    next?.focus();
+    return event;
+  };
+  const pressStep = (button: HTMLButtonElement, pointerId: number) => {
+    button.dispatchEvent(new PointerEvent("pointerdown", {
+      isPrimary: true, button: 0, pointerId, bubbles: true, cancelable: true,
+    }));
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerId }));
+    flushSync();
+  };
+
+  pressStep(plus, 51);
+  expect(document.activeElement).toBe(plus);
+  expect(input.value).toBe("2");
+  let event = tabFrom(plus, true);
+  expect(event.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(input);
+  plus.focus();
+  event = tabFrom(plus);
+  expect(event.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(densityMinus);
+
+  editCopies("9");
+  expect(minus.disabled).toBe(false);
+  pressStep(minus, 52);
+  expect(document.activeElement).toBe(minus);
+  expect(input.value).toBe("8");
+  expect(minus.disabled).toBe(false);
+  event = tabFrom(minus);
+  expect(event.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(input);
+  minus.focus();
+  event = tabFrom(minus, true);
+  expect(event.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(close);
+
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(plus);
+    plus.dispatchEvent(new PointerEvent("pointerdown", {
+      isPrimary: true, button: 0, pointerId: 53, bubbles: true, cancelable: true,
+    }));
+    vi.advanceTimersByTime(450);
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 53 }));
+    flushSync();
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(document.activeElement).toBe(plus);
+  expect(input.value).toBe("10");
+  event = tabFrom(plus);
+  expect(event.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(densityMinus);
+
+  // Regular keyboard navigation still skips both copies step buttons and reaches both density buttons.
+  close.focus();
+  event = tabFrom(close);
+  expect(event.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(input);
+  event = tabFrom(input);
+  expect(event.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(densityMinus);
+  event = tabFrom(densityMinus);
+  expect(event.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(densityPlus);
+  close.focus();
+  event = tabFrom(close, true);
+  expect(event.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(cancel);
+  event = tabFrom(cancel);
+  expect(event.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(close);
+  expect(send().disabled).toBe(true);
+  expect(printLabel).not.toHaveBeenCalled();
+});
+
 it("F37 keeps button-selected density independent of copies and CSV row quantities", async () => {
   openDialog("sku,$times\nA,1\nB,0\nC,2");
   await finishPreview();

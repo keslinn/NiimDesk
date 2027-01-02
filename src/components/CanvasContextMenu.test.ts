@@ -83,7 +83,7 @@ describe.each([
   ["zh_cn", canvasMenuText.zh_cn, clipboardText.zh_cn],
   ["en", canvasMenuText.en, clipboardText.en],
 ] as const)("canvas context menu in %s", (locale, labels, clipboard) => {
-  it("renders every visible label, shortcut and accessible name from the offline pack", async () => {
+  it("renders plain labels and matching accessible names from the offline pack", async () => {
     mountMenu(locale);
     await settle();
 
@@ -106,17 +106,9 @@ describe.each([
     for (const [key, label] of expected) {
       const button = menuButton(label);
       expect(button, key).toBeTruthy();
-      expect(button.getAttribute("aria-label"), key).toBe(labels[`${key}Aria`]);
-      const shortcut = key in labels.shortcutKeys
-        ? labels.shortcutKeys[key as keyof typeof labels.shortcutKeys]
-        : undefined;
-      if (shortcut === undefined) {
-        // Bring to front / Send to back have no keyboard shortcut in App.
-        expect(button.querySelector("kbd"), key).toBeNull();
-      } else {
-        expect(button.querySelector("kbd")?.textContent, key).toBe(shortcut);
-        expect(button.querySelector("kbd")?.getAttribute("aria-hidden"), key).toBe("true");
-      }
+      expect(button.getAttribute("aria-label"), key).toBe(label);
+      expect(button.textContent?.trim(), key).toBe(label);
+      expect(button.querySelector("kbd"), key).toBeNull();
     }
 
     const internal = menuButton(clipboard.menuPasteInternal);
@@ -223,8 +215,7 @@ describe.each([
       expect(seen).toEqual([]);
       expect(document.activeElement).toBe(afterDown);
 
-      // The menu shows Ctrl+D, so the editor's existing handler must receive
-      // it instead of the menu stopping it or duplicating the action.
+      // Only the page decides whether to handle editor commands.
       const shortcut = new KeyboardEvent("keydown", {
         key: "d", code: "KeyD", ctrlKey: true, bubbles: true, cancelable: true,
       });
