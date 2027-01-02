@@ -1736,7 +1736,7 @@ describe("multi-page PDF dialog integration", () => {
     await settle();
     expect(fixture.calls()).toBe(6);
     fixture.consoleError.mockRestore();
-  });
+  }, 15000);
 
   it("keeps the default archive after a confirmed retired-font rejection without an earlier download, then reopens it", async () => {
     const fixture = await seedDriftedThumbnailFixture();

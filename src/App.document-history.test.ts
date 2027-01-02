@@ -4217,7 +4217,8 @@ describe("local font selection", () => {
       const draft = () => FileUtils.makeExportedLabel(canvas, target.label, false);
       const before = draft();
       await selectFamily(picked.family);
-      expect(draft()).toEqual(before);
+      // Each export gets a fresh timestamp; compare the document content.
+      expect(draft()).toEqual({ ...before, timestamp: expect.any(Number) });
       expect(hasUnsavedChanges()).toBe(false);
       expect(button(redo).disabled).toBe(false);
       if (trial) await selectFamily("Arial");
