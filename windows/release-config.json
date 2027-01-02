@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.0",
+  "tag": "v0.1.0",
+  "prerelease": true,
+  "title": "NiimDesk v0.1.0 — Windows x64",
+  "platform": "windows-x64",
+  "releaseNotes": "windows/release-notes/v0.1.0.md",
+  "variants": {
+    "standard": {
+      "displayName": "NiimDesk",
+      "productName": "NiimDesk",
+      "windowTitle": "NiimDesk 0.1.0",
+      "binaryName": "NiimDesk.exe",
+      "cargoPackage": "niimdesk",
+      "zipName": "NiimDesk-v0.1.0-Windows-x64.zip",
+      "identifier": "com.keslinn.niimdesk"
+    },
+    "native": {
+      "displayName": "NiimDesk Native",
+      "productName": "NiimDesk Native",
+      "windowTitle": "NiimDesk Native 0.1.0",
+      "binaryName": "NiimDesk-Native.exe",
+      "cargoPackage": "niimdesk-native",
+      "zipName": "NiimDesk-v0.1.0-Windows-x64-Native.zip",
+      "identifier": "com.keslinn.niimdesk.native"
+    }
+  }
+}

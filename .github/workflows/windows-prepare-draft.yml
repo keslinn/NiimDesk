@@ -1,0 +1,74 @@
+name: Windows Release Prepare Draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (for example 0.1.0)"
+        required: true
+        type: string
+      commit:
+        description: "Full 40-character commit SHA on main that was built"
+        required: true
+        type: string
+      run_id:
+        description: "Successful Windows Release Build workflow run id"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-v${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-draft:
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check out trusted dispatch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.22.0
+      - name: Verify dispatch, build run, source and conflict controls
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          node windows/scripts/verify-dispatch.mjs draft
+          node windows/scripts/verify-source.mjs
+      - name: Download verified build artifact with gh CLI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+        run: gh run download "$INPUT_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "niimdesk-v${INPUT_VERSION}-${INPUT_COMMIT}-windows-x64" --dir "$RUNNER_TEMP/build-artifact"
+      - name: Verify artifact and prepare draft release without publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          node windows/scripts/verify-artifact.mjs --dir "$RUNNER_TEMP/build-artifact" --version "$INPUT_VERSION" --commit "$INPUT_COMMIT" --run-id "$INPUT_RUN_ID"
+          node windows/scripts/prepare-draft.mjs --dir "$RUNNER_TEMP/build-artifact" --version "$INPUT_VERSION" --commit "$INPUT_COMMIT" --run-id "$INPUT_RUN_ID"

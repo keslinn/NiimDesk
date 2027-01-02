@@ -1,0 +1,303 @@
+name: Windows Release Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (for example 0.1.0)"
+        required: true
+        type: string
+      commit:
+        description: "Full 40-character commit SHA on main to build"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-v${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out trusted dispatch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.22.0
+      - name: Verify dispatch controls
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          node windows/scripts/verify-dispatch.mjs build
+          node windows/scripts/verify-source.mjs
+
+  tests:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out trusted dispatch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - name: Install dependencies
+        shell: bash
+        run: npm ci
+      - name: Run Windows packaging and adapter tests
+        shell: bash
+        run: npx vitest run --config windows/vitest.config.ts
+      - name: Verify frontend isolation and Web baseline
+        shell: bash
+        env:
+          EVIDENCE_DIR: ${{ runner.temp }}/windows-evidence
+        run: node windows/scripts/verify-frontends.mjs --evidence "$EVIDENCE_DIR/frontends.json"
+      - name: Run representative Web print, save, import and batch regressions
+        shell: bash
+        run: >
+          npx vitest run
+          src/printer.print-path.test.ts
+          src/components/LibraryDialog.test.ts
+          src/App.automation.test.ts
+          src/App.topbar.test.ts
+
+  standard:
+    needs: [preflight, tests]
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: "1.90.0"
+    steps:
+      - name: Check out trusted dispatch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc --version
+          cargo --version
+      - name: Configure pinned Visual Studio 2022 MSVC 14.44 and Windows SDK 10.0.26100.0
+        shell: pwsh
+        env:
+          PINNED_MSVC_TOOLSET_FAMILY: "14.44"
+          PINNED_WINDOWS_SDK_VERSION: "10.0.26100.0"
+        run: node windows/scripts/configure-msvc.mjs
+      - name: Build Standard frontend in isolated output
+        shell: pwsh
+        run: node windows/scripts/build-frontend.mjs --variant standard
+      - name: Build Standard shell with locked Cargo graph
+        shell: pwsh
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target-standard
+        run: cargo build --release --locked --manifest-path windows/standard/src-tauri/Cargo.toml
+      - name: Test Standard Rust library
+        shell: pwsh
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target-standard
+        run: cargo test --locked --release --lib --manifest-path windows/standard/src-tauri/Cargo.toml
+      - name: Check tracked source and lockfiles stayed unchanged
+        shell: pwsh
+        run: |
+          git diff --exit-code -- package.json package-lock.json windows/Cargo.lock windows/standard/src-tauri/Cargo.toml windows/standard/src-tauri/tauri.conf.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $status = git status --porcelain --untracked-files=no
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($status) { Write-Error "Tracked source changed during build:`n$status"; exit 1 }
+      - name: Generate Rust component notices
+        shell: pwsh
+        run: node windows/scripts/generate-rust-notices.mjs --variant standard --out "$env:RUNNER_TEMP/rust-notices-standard.txt"
+      - name: Record pinned environment evidence
+        shell: pwsh
+        env:
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: node windows/scripts/collect-environment.mjs --variant standard --out "$env:RUNNER_TEMP/artifact/evidence/standard-environment.json" --commit "$env:INPUT_COMMIT"
+      - name: Package portable ZIP
+        shell: pwsh
+        run: node windows/scripts/package-release.mjs --variant standard --exe "$env:RUNNER_TEMP/cargo-target-standard/release/NiimDesk.exe" --rust-notices "$env:RUNNER_TEMP/rust-notices-standard.txt" --out "$env:RUNNER_TEMP/artifact"
+      - name: Verify packaged ZIP and PE resources
+        shell: pwsh
+        run: node windows/scripts/verify-package.mjs --variant standard --zip "$env:RUNNER_TEMP/artifact/NiimDesk-v0.1.0-Windows-x64.zip" --extract-dir "$env:RUNNER_TEMP/unpacked-standard"
+      - name: Run Windows runtime verification from unpacked release EXE
+        shell: pwsh
+        run: node windows/scripts/runtime-verify.mjs --variant standard --exe "$env:RUNNER_TEMP/unpacked-standard/NiimDesk.exe" --evidence "$env:RUNNER_TEMP/artifact/evidence/standard-runtime.json"
+      - name: Upload immutable Standard build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: niimdesk-v${{ inputs.version }}-${{ inputs.commit }}-standard
+          path: ${{ runner.temp }}/artifact
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: false
+
+  native:
+    needs: [preflight, tests]
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: "1.90.0"
+    steps:
+      - name: Check out trusted dispatch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc --version
+          cargo --version
+      - name: Configure pinned Visual Studio 2022 MSVC 14.44 and Windows SDK 10.0.26100.0
+        shell: pwsh
+        env:
+          PINNED_MSVC_TOOLSET_FAMILY: "14.44"
+          PINNED_WINDOWS_SDK_VERSION: "10.0.26100.0"
+        run: node windows/scripts/configure-msvc.mjs
+      - name: Build Native frontend through isolated staging and native-only plugin
+        shell: pwsh
+        run: node windows/scripts/build-frontend.mjs --variant native
+      - name: Build Native shell with locked Cargo graph
+        shell: pwsh
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target-native
+        run: cargo build --release --locked --manifest-path windows/native/src-tauri/Cargo.toml
+      - name: Test Native Rust library
+        shell: pwsh
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target-native
+        run: cargo test --locked --release --lib --manifest-path windows/native/src-tauri/Cargo.toml
+      - name: Check tracked source and lockfiles stayed unchanged
+        shell: pwsh
+        run: |
+          git diff --exit-code -- package.json package-lock.json windows/Cargo.lock windows/native/src-tauri/Cargo.toml windows/native/src-tauri/tauri.conf.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $status = git status --porcelain --untracked-files=no
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($status) { Write-Error "Tracked source changed during build:`n$status"; exit 1 }
+      - name: Generate Rust component notices
+        shell: pwsh
+        run: node windows/scripts/generate-rust-notices.mjs --variant native --out "$env:RUNNER_TEMP/rust-notices-native.txt"
+      - name: Record pinned environment evidence
+        shell: pwsh
+        env:
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: node windows/scripts/collect-environment.mjs --variant native --out "$env:RUNNER_TEMP/artifact/evidence/native-environment.json" --commit "$env:INPUT_COMMIT"
+      - name: Package portable ZIP
+        shell: pwsh
+        run: node windows/scripts/package-release.mjs --variant native --exe "$env:RUNNER_TEMP/cargo-target-native/release/NiimDesk-Native.exe" --rust-notices "$env:RUNNER_TEMP/rust-notices-native.txt" --out "$env:RUNNER_TEMP/artifact"
+      - name: Verify packaged ZIP and PE resources
+        shell: pwsh
+        run: node windows/scripts/verify-package.mjs --variant native --zip "$env:RUNNER_TEMP/artifact/NiimDesk-v0.1.0-Windows-x64-Native.zip" --extract-dir "$env:RUNNER_TEMP/unpacked-native"
+      - name: Run Windows runtime verification from unpacked release EXE
+        shell: pwsh
+        run: node windows/scripts/runtime-verify.mjs --variant native --exe "$env:RUNNER_TEMP/unpacked-native/NiimDesk-Native.exe" --evidence "$env:RUNNER_TEMP/artifact/evidence/native-runtime.json"
+      - name: Upload immutable Native build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: niimdesk-v${{ inputs.version }}-${{ inputs.commit }}-native
+          path: ${{ runner.temp }}/artifact
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: false
+
+  assemble:
+    needs: [standard, native]
+    runs-on: windows-2025
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out trusted dispatch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.22.0
+      - name: Download variant artifacts with gh CLI
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: |
+          gh run download "$env:GITHUB_RUN_ID" --repo "$env:GITHUB_REPOSITORY" --name "niimdesk-v${env:INPUT_VERSION}-${env:INPUT_COMMIT}-standard" --dir "$env:RUNNER_TEMP/downloaded-standard"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh run download "$env:GITHUB_RUN_ID" --repo "$env:GITHUB_REPOSITORY" --name "niimdesk-v${env:INPUT_VERSION}-${env:INPUT_COMMIT}-native" --dir "$env:RUNNER_TEMP/downloaded-native"
+      - name: Verify packages, run coexistence check, assemble final artifact
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: node windows/scripts/assemble-artifact.mjs --standard-dir "$env:RUNNER_TEMP/downloaded-standard" --native-dir "$env:RUNNER_TEMP/downloaded-native" --out "$env:RUNNER_TEMP/final-artifact" --version "$env:INPUT_VERSION" --commit "$env:INPUT_COMMIT" --run-id "${env:GITHUB_RUN_ID}" --run-attempt "${env:GITHUB_RUN_ATTEMPT}"
+      - name: Verify final artifact manifest
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: node windows/scripts/verify-artifact.mjs --dir "$env:RUNNER_TEMP/final-artifact" --version "$env:INPUT_VERSION" --commit "$env:INPUT_COMMIT" --run-id "${env:GITHUB_RUN_ID}"
+      - name: Upload immutable final release artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: niimdesk-v${{ inputs.version }}-${{ inputs.commit }}-windows-x64
+          path: ${{ runner.temp }}/final-artifact
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: false

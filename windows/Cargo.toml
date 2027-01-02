@@ -1,0 +1,8 @@
+[workspace]
+members = ["standard/src-tauri", "native/src-tauri"]
+resolver = "2"
+
+# Keep the release profile identical for both shells so the packages are
+# comparable and reproducible from the committed Cargo.lock.
+[profile.release]
+opt-level = 3

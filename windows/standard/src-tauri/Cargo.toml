@@ -1,0 +1,27 @@
+[package]
+name = "niimdesk"
+version = "0.1.0"
+description = "NiimDesk Windows desktop shell (Standard WebView2 Web Serial edition)"
+authors = ["Keslinn"]
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/keslinn/NiimDesk"
+
+[lib]
+name = "niimdesk_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "NiimDesk"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-window-state = "2.0.0"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

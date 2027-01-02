@@ -1,0 +1,39 @@
+[package]
+name = "niimdesk-native"
+version = "0.1.0"
+description = "NiimDesk Windows desktop shell (Native Windows COM edition)"
+authors = ["Keslinn"]
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/keslinn/NiimDesk"
+
+[lib]
+name = "niimdesk_native_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "NiimDesk-Native"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-window-state = "2.0.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Devices_Communication",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_Properties",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Ioctl",
+  "Win32_System_Registry",
+] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

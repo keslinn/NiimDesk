@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-serial-read"
+description = "Enables the serial_read command without any pre-configured scope."
+commands.allow = ["serial_read"]
+
+[[permission]]
+identifier = "deny-serial-read"
+description = "Denies the serial_read command without any pre-configured scope."
+commands.deny = ["serial_read"]

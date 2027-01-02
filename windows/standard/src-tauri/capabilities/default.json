@@ -1,0 +1,7 @@
+{
+  "identifier": "standard-main",
+  "description": "Core permissions for the bundled NiimDesk Standard main window only.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

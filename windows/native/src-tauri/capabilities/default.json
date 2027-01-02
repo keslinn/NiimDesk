@@ -1,0 +1,14 @@
+{
+  "identifier": "native-main-serial",
+  "description": "Native COM commands for the bundled NiimDesk Native main window only. No remote origins are allowed.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-serial-ports",
+    "allow-serial-open",
+    "allow-serial-read",
+    "allow-serial-write",
+    "allow-serial-close"
+  ]
+}

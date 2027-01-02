@@ -1,0 +1,30 @@
+{
+  "productName": "NiimDesk",
+  "version": "0.1.0",
+  "identifier": "com.keslinn.niimdesk",
+  "mainBinaryName": "NiimDesk",
+  "build": {
+    "frontendDist": "../../frontend/standard/dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "NiimDesk 0.1.0",
+        "width": 1280,
+        "height": 720,
+        "useHttpsScheme": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico"],
+    "publisher": "Keslinn",
+    "copyright": "Copyright (c) 2026 Rafal Stolarek and Keslinn"
+  }
+}

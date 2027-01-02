@@ -1,0 +1,137 @@
+dialog.windows-serial-picker {
+  width: min(395px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  font: 14px/1.5 system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+  color: var(--i7-text);
+  background: var(--i7-dialog);
+  border: 1px solid var(--i7-menu-border);
+  border-radius: 15px;
+  box-shadow: 0 12px 40px #13223b25;
+}
+.windows-serial-picker::backdrop { background: var(--i7-backdrop); }
+.windows-serial-picker header, .windows-serial-picker footer {
+  display: flex;
+  align-items: center;
+  padding: 10px 18px;
+  gap: 8px;
+}
+.windows-serial-picker header {
+  min-height: 55px;
+  justify-content: space-between;
+  padding-right: 16px;
+  border-bottom: 1px solid var(--i7-divider);
+  background: linear-gradient(120deg, white, var(--i7-footer));
+}
+.windows-serial-picker h2 { margin: 0; font: 660 16px/1.5 system-ui, sans-serif; }
+.windows-serial-picker button { cursor: pointer; color: inherit; }
+.windows-serial-picker .dismiss {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+}
+.windows-serial-picker .dismiss::before, .windows-serial-picker .dismiss::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 14px;
+  width: 12px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--i7-text-2);
+  transform: rotate(45deg);
+}
+.windows-serial-picker .dismiss::after { transform: rotate(-45deg); }
+.windows-serial-picker .picker-body { padding: 15px 18px; max-height: 40vh; overflow: auto; scrollbar-width: thin; }
+.windows-serial-picker fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
+.windows-serial-picker legend { padding: 0 2px; font-size: 13px; font-weight: 650; margin-bottom: 7px; }
+.windows-serial-picker .port-row {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 6px 10px;
+  gap: 9px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.windows-serial-picker .feature {
+  min-height: 43px;
+  background: var(--i7-info-bg);
+  border-radius: 8px;
+  border: 1px solid var(--i7-selected-border);
+}
+.windows-serial-picker .feature + .feature { margin-top: 5px; }
+.windows-serial-picker .port-row input { appearance: auto; width: 14px; height: 14px; margin: 0; accent-color: var(--i7-accent); }
+.windows-serial-picker strong { font-weight: 650; }
+.windows-serial-picker .feature span { margin-left: auto; color: var(--i7-text-2); font-size: 12px; font-weight: 620; }
+.windows-serial-picker .port-list { background: white; border: 1px solid var(--i7-input-border); border-radius: 8px; overflow: hidden; }
+.windows-serial-picker .port-list label + label { border-top: 1px solid var(--i7-divider); }
+.windows-serial-picker .port-row:hover, .windows-serial-picker .dismiss:hover { background: var(--i7-hover); }
+.windows-serial-picker .port-row:has(:checked) { background: var(--i7-open-bg); color: var(--i7-selected-text); }
+.windows-serial-picker fieldset details { margin-top: 9px; }
+.windows-serial-picker summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--i7-text-2);
+  padding: 4px 0;
+  font-size: 12px;
+}
+.windows-serial-picker summary::-webkit-details-marker { display: none; }
+.windows-serial-picker summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  margin: 0 3px 2px 1px;
+  transform: rotate(-45deg);
+}
+.windows-serial-picker details[open] > summary::before { transform: rotate(45deg); }
+.windows-serial-picker fieldset summary, .windows-serial-picker summary:hover { color: var(--i7-accent); }
+.windows-serial-picker details .port-list { margin-top: 6px; }
+.windows-serial-diagnostics { margin: 0 18px 9px; border-top: 1px solid var(--i7-divider); }
+.windows-serial-diagnostics summary { min-height: 29px; }
+.windows-serial-diagnostics pre {
+  margin: 3px 0 2px;
+  max-height: min(126px, 24vh);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 6px 9px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.45 system-ui, sans-serif;
+  user-select: text;
+  background: var(--i7-value-bg);
+  border: 1px solid var(--i7-divider);
+  border-radius: 7px;
+}
+.windows-serial-picker footer {
+  min-height: 54px;
+  justify-content: flex-end;
+  background: var(--i7-footer);
+  border-top: 1px solid var(--i7-divider);
+}
+.windows-serial-picker footer button {
+  min-height: 33px;
+  min-width: 67px;
+  padding: 5px 13px;
+  border: 1px solid var(--i7-input-border);
+  background: white;
+  border-radius: 7px;
+  font: 650 13px/1.5 system-ui, sans-serif;
+}
+.windows-serial-picker footer button:hover { background: var(--i7-hover); }
+.windows-serial-picker footer button[type=submit] { color: white; background: var(--i7-primary); border-color: transparent; }
+.windows-serial-picker footer button[type=submit]:enabled:hover { background: var(--i7-primary-hover); }
+.windows-serial-picker footer button:disabled { cursor: default; background: #dae4f2; color: var(--i7-text-2); }
+.windows-serial-picker :focus-visible { outline: 2px solid var(--i7-focus); outline-offset: 2px; }

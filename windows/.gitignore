@@ -1,0 +1,8 @@
+# Generated build and staging directories. Never commit build output.
+/frontend/
+/node_modules/
+/.stage/
+/target/
+**/gen/schemas/
+**/target/
+.DS_Store
