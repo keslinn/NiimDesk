@@ -43,9 +43,13 @@ import { LibraryProblemError, libraryProblemDetail } from "$/utils/library_probl
 import { CanvasLoadError } from "$/utils/load_problems";
 import { LabelLinkError } from "$/utils/link_problems";
 import {
+  beginWebSaveFile,
+  commitWebSave,
   exportBase64,
   nativeExportAvailability,
+  type DesktopExportOutcome,
   type FileExportOutcome,
+  type WebSaveTarget,
 } from "$/utils/file_export";
 import {
   MAX_LABEL_DIMENSION,
@@ -422,6 +426,17 @@ export class FileUtils {
     return fingerprintText(JSON.stringify(body));
   }
 
+  /** Suggested filename shared by the JSON export and pre-opened picker. */
+  static labelJsonFilename(
+    title: string | undefined,
+    timestamp: number | undefined,
+  ): { filename: string; fallback: string; timestamp: number } {
+    const stamp = timestamp ?? FileUtils.timestamp();
+    const fallback = `label_${stamp}.json`;
+    const filename = title && title.trim().length > 0 ? `${title}.json` : fallback;
+    return { filename, fallback, timestamp: stamp };
+  }
+
   /**
    * Validate and serialize one label exactly as the JSON file export does.
    * Shared by saveLabelAsJson and pre-insert capacity checks so both enforce
@@ -435,11 +450,7 @@ export class FileUtils {
     file: File;
   } {
     const parsed = StoredLabelTemplateSchema.parse(label);
-    const timestamp = label.timestamp ?? FileUtils.timestamp();
-    const fallback = `label_${timestamp}.json`;
-    const filename = parsed.title && parsed.title.trim().length > 0
-      ? `${parsed.title}.json`
-      : fallback;
+    const { filename, fallback } = FileUtils.labelJsonFilename(parsed.title, label.timestamp);
     const json = JSON.stringify(portableLabel(parsed));
     const file = new File([json], filename, { type: "application/json" });
     return { parsed, filename, fallback, json, file };
@@ -463,14 +474,18 @@ export class FileUtils {
   /** Convert label template to JSON and export it through the host route. */
   static saveLabelAsJson(
     label: ExportedLabelTemplate,
-  ): FileExportOutcome | Promise<FileExportOutcome> {
+    options?: { webTarget?: WebSaveTarget },
+  ): DesktopExportOutcome | Promise<DesktopExportOutcome> {
     const { filename, fallback, json, file } = FileUtils.serializeLabelTemplate(label);
     assertFileSize(file, MAX_TEMPLATE_FILE_BYTES, "Label JSON");
 
     const route = nativeExportAvailability();
     if (route === "web") {
-      FileUtils.downloadBlob(filename, file);
-      return { status: "downloaded" };
+      // Validation and the picker target both happen synchronously before the
+      // promise is returned, so the picker keeps the click activation and an
+      // oversized/invalid label never touches the chosen file.
+      const target = options?.webTarget ?? beginWebSaveFile(filename, "application/json", ".json");
+      return commitWebSave(target, file, () => FileUtils.downloadBlob(filename, file));
     }
     if (route === "unavailable") return { status: "unavailable" };
     return FileUtils.downloadBase64(filename, "application/json", FileUtils.base64str(json), fallback);
@@ -484,9 +499,10 @@ export class FileUtils {
    */
   static saveLabelsAsJson(
     labels: ExportedLabelTemplate[],
-  ): FileExportOutcome | Promise<FileExportOutcome> {
+    options?: { webTarget?: WebSaveTarget; timestamp?: number },
+  ): DesktopExportOutcome | Promise<DesktopExportOutcome> {
     const parsed = z.array(StoredLabelTemplateSchema).parse(labels);
-    const timestamp = FileUtils.timestamp();
+    const timestamp = options?.timestamp ?? FileUtils.timestamp();
     const filename = `labels_${timestamp}.json`;
     const json = JSON.stringify(parsed.map(portableLabel));
     const file = new File([json], filename, { type: "application/json" });
@@ -494,8 +510,8 @@ export class FileUtils {
 
     const route = nativeExportAvailability();
     if (route === "web") {
-      FileUtils.downloadBlob(filename, file);
-      return { status: "downloaded" };
+      const target = options?.webTarget ?? beginWebSaveFile(filename, "application/json", ".json");
+      return commitWebSave(target, file, () => FileUtils.downloadBlob(filename, file));
     }
     if (route === "unavailable") return { status: "unavailable" };
     return FileUtils.downloadBase64(
@@ -510,9 +526,19 @@ export class FileUtils {
   static async saveCanvasAsPng(
     canvas: CustomCanvas,
     title?: string,
-  ): Promise<FileExportOutcome> {
+  ): Promise<DesktopExportOutcome> {
     const timestamp = FileUtils.timestamp();
     const { width, height } = canvas.getLabelCrop();
+    const fallback = `label_${timestamp}.png`;
+    const filename = title && title !== "Untitled" ? `${title}.png` : fallback;
+    const route = nativeExportAvailability();
+    const webTarget = route === "web"
+      ? beginWebSaveFile(filename, "image/png", ".png")
+      : undefined;
+    if (webTarget?.kind === "picker") {
+      const selection = await webTarget.selection;
+      if (selection.kind === "cancelled") return { status: "save-cancelled" };
+    }
     const snapshot = CanvasUtils.serializeCanvas(canvas, "artwork");
     const originals = canvas.getObjects().filter(object => !object.excludeFromExport);
     const mirrors = originals.flatMap((object, index) => {
@@ -555,13 +581,10 @@ export class FileUtils {
       }
       const png = await new Promise<Blob | null>(resolve => output.getElement().toBlob(resolve, "image/png"));
       if (!png?.size) throw new Error("Could not encode label PNG");
-      const fallback = `label_${timestamp}.png`;
-      const filename = title && title !== "Untitled" ? `${title}.png` : fallback;
-
-      const route = nativeExportAvailability();
       if (route === "web") {
-        FileUtils.downloadBlob(filename, png);
-        return { status: "downloaded" };
+        // The picker was opened synchronously above; only validated and
+        // encoded bytes reach the writable stream.
+        return await commitWebSave(webTarget!, png, () => FileUtils.downloadBlob(filename, png));
       }
       if (route === "unavailable") return { status: "unavailable" };
       const base64 = await FileUtils.base64buf(await png.arrayBuffer());

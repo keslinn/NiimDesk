@@ -8,12 +8,14 @@ import LibraryDialog, { type LibraryImportResult } from "./LibraryDialog.svelte"
 import {
   libraryText,
   type LibraryBackupFailure,
+  type LibraryBackupResult,
 } from "$/locale/library";
-import { fileExportMessage } from "$/locale/file_export";
+import { fileExportMessage, webSaveFailedMessage, type ExportSubject } from "$/locale/file_export";
+import { subscribeDownloadStarted, subscribeWebSaveFailed } from "$/utils/download_notice";
 import { FileUtils } from "$/utils/file_utils";
 import { ImportFileError } from "$/utils/import_safety";
 import { LibraryProblemError, type LibraryProblem } from "$/utils/library_problems";
-import type { FileExportOutcome } from "$/utils/file_export";
+import type { DesktopExportOutcome } from "$/utils/file_export";
 import { LocalStoragePersistence, type LoadedLabelTemplate } from "$/utils/persistence";
 import type { ArchiveTarget } from "$/utils/persistence";
 import type { ExportedLabelTemplate } from "$/types";
@@ -33,9 +35,10 @@ type MountOptions = {
   onConfirmDelete?: (template: LoadedLabelTemplate) => Promise<boolean>;
   onLoad?: (template: ExportedLabelTemplate) => boolean | Promise<boolean>;
   onBackup?: (template: LoadedLabelTemplate) =>
-    LibraryBackupFailure | null | Promise<LibraryBackupFailure | null>;
-  onExport?: (includeCsv: boolean, includeFonts: boolean) => void;
-  onExportPng?: () => void | FileExportOutcome | Promise<void | FileExportOutcome>;
+    LibraryBackupResult | null | Promise<LibraryBackupResult | null>;
+  onExport?: (includeCsv: boolean, includeFonts: boolean) =>
+    void | DesktopExportOutcome | Promise<void | DesktopExportOutcome>;
+  onExportPng?: () => void | DesktopExportOutcome | Promise<void | DesktopExportOutcome>;
   onCopyLink?: (
     includeCsv: boolean,
     includeFonts: boolean,
@@ -1599,5 +1602,511 @@ describe("LibraryDialog more actions", () => {
     expect(focused.classList.contains("thumb")).toBe(true);
     expect(focused.closest(".card")).toBeTruthy();
     expect(focused.tabIndex).toBe(0);
+  });
+});
+
+describe("LibraryDialog desktop save picker", () => {
+  type PickerOptions = {
+    suggestedName: string;
+    types: Array<{ accept: Record<string, string[]> }>;
+  };
+
+  const installPicker = (implementation: (options: PickerOptions) => Promise<unknown>) => {
+    const picker = vi.fn(implementation);
+    Object.defineProperty(window, "showSaveFilePicker", {
+      configurable: true,
+      writable: true,
+      value: picker,
+    });
+    return picker;
+  };
+
+  const fakeHandle = (failure?: "create" | "write" | "close") => {
+    const writes: Blob[] = [];
+    const write = vi.fn(async (data: Blob) => {
+      if (failure === "write") throw new Error("write exploded");
+      writes.push(data);
+    });
+    const close = vi.fn(async () => {
+      if (failure === "close") throw new Error("close exploded");
+    });
+    const abort = vi.fn(async () => {});
+    const createWritable = vi.fn(async () => {
+      if (failure === "create") throw new Error("create exploded");
+      return { write, close, abort };
+    });
+    return { createWritable, write, close, abort, writes };
+  };
+
+  const watchToasts = () => {
+    const seen: number[] = [];
+    const unsubscribe = subscribeDownloadStarted(sequence => { seen.push(sequence); });
+    return { seen, unsubscribe };
+  };
+
+  const watchLate = () => {
+    const seen: Array<{ subject: ExportSubject; detail: string }> = [];
+    const unsubscribe = subscribeWebSaveFailed((_sequence, notice) => {
+      seen.push(notice);
+    });
+    return { seen, unsubscribe };
+  };
+
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  };
+
+  it("opens the current JSON picker synchronously on the attachment confirmation and writes the label", async () => {
+    const handle = fakeHandle();
+    const picker = installPicker(async () => handle);
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const source = template("附件标签", 777);
+    mountDialog({
+      batchAvailable: true,
+      onExport: () => FileUtils.saveLabelAsJson(source),
+    });
+    await settle();
+    await chooseExport(libraryText.zh_cn.exportJson);
+    expect(document.querySelector(".attachment-dialog")).toBeTruthy();
+    expect(picker).not.toHaveBeenCalled();
+
+    document.querySelector<HTMLButtonElement>(".attachment-dialog .primary")!.click();
+    expect(picker).toHaveBeenCalledOnce();
+    expect(picker.mock.calls[0][0]).toEqual({
+      suggestedName: "附件标签.json",
+      types: [{ accept: { "application/json": [".json"] } }],
+    });
+
+    await vi.waitFor(() => expect(handle.close).toHaveBeenCalledOnce());
+    await settle();
+    expect(handle.writes).toHaveLength(1);
+    const written = JSON.parse(await handle.writes[0].text());
+    expect(written).toMatchObject({
+      title: "附件标签",
+      timestamp: 777,
+      canvas: source.canvas,
+      label: source.label,
+    });
+    expect(written.id).toBeUndefined();
+    expect(written.storageRaw).toBeUndefined();
+    expect(error()).toBeNull();
+    expect(notice()).toBeNull();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("opens the whole-library picker synchronously before reading storage and writes the real records", async () => {
+    seed([template("Archive A", 1001), template("Archive B", 1002)]);
+    mountDialog();
+    await settle();
+    const calls: string[] = [];
+    const originalLoad = LocalStoragePersistence.loadLabelsCoordinated.bind(LocalStoragePersistence);
+    vi.spyOn(LocalStoragePersistence, "loadLabelsCoordinated").mockImplementation(async () => {
+      calls.push("load");
+      return originalLoad();
+    });
+    const handle = fakeHandle();
+    const picker = installPicker(async (options) => {
+      calls.push("picker");
+      expect(options.suggestedName).toMatch(/^labels_\d+\.json$/);
+      expect(options.types).toEqual([{ accept: { "application/json": [".json"] } }]);
+      return handle;
+    });
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const toasts = watchToasts();
+
+    await openMore();
+    moreItem(libraryText.zh_cn.exportAll).click();
+    expect(calls).toEqual(["picker"]);
+    expect(picker).toHaveBeenCalledOnce();
+
+    await vi.waitFor(() => expect(handle.close).toHaveBeenCalledOnce());
+    await settle();
+    expect(calls).toEqual(["picker", "load"]);
+    const exported = JSON.parse(await handle.writes[0].text());
+    expect(exported.map((item: { title?: string }) => item.title)).toEqual(["Archive A", "Archive B"]);
+    expect(exported[0].id).toBeUndefined();
+    expect(exported[0].storageRaw).toBeUndefined();
+    expect(notice()?.textContent).toBe(libraryText.zh_cn.exportAllDone(2, 0));
+    expect(error()).toBeNull();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(toasts.seen).toEqual([]);
+    toasts.unsubscribe();
+  });
+
+  it("stops a cancelled whole-library picker before reading or reporting anything", async () => {
+    seed([template("Archive A", 1001)]);
+    mountDialog();
+    await settle();
+    const load = vi.spyOn(LocalStoragePersistence, "loadLabelsCoordinated");
+    const saveAll = vi.spyOn(FileUtils, "saveLabelsAsJson");
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const toasts = watchToasts();
+    const picker = installPicker(async () => {
+      throw new DOMException("cancelled", "AbortError");
+    });
+
+    await openMore();
+    moreItem(libraryText.zh_cn.exportAll).click();
+    await settle();
+    expect(picker).toHaveBeenCalledOnce();
+    expect(load).not.toHaveBeenCalled();
+    expect(saveAll).not.toHaveBeenCalled();
+    expect(error()).toBeNull();
+    expect(notice()).toBeNull();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(toasts.seen).toEqual([]);
+
+    await openMore();
+    expect(moreItem(libraryText.zh_cn.exportAll).disabled).toBe(false);
+    expect(moreItem(libraryText.zh_cn.exportAll).getAttribute("aria-busy")).toBe("false");
+    toasts.unsubscribe();
+  });
+
+  it("never opens the picker or downloads when the whole library is empty", async () => {
+    mountDialog();
+    await settle();
+    expect(cards()).toHaveLength(0);
+    const picker = installPicker(async () => {
+      throw new Error("empty library must not open a picker");
+    });
+    const saveAll = vi.spyOn(FileUtils, "saveLabelsAsJson");
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const toasts = watchToasts();
+
+    await openMore();
+    moreItem(libraryText.zh_cn.exportAll).click();
+    await settle();
+
+    expect(picker).not.toHaveBeenCalled();
+    expect(saveAll).not.toHaveBeenCalled();
+    expect(notice()?.textContent).toBe(libraryText.zh_cn.exportAllEmpty(0));
+    expect(error()).toBeNull();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(toasts.seen).toEqual([]);
+    toasts.unsubscribe();
+  });
+
+  it("exports labels added by another window after an initially empty list", async () => {
+    mountDialog();
+    await settle();
+    expect(cards()).toHaveLength(0);
+    seed([template("Other Window", 1003)]);
+    const handle = fakeHandle();
+    const picker = installPicker(async () => handle);
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const toasts = watchToasts();
+
+    await openMore();
+    moreItem(libraryText.zh_cn.exportAll).click();
+    await vi.waitFor(() => expect(handle.close).toHaveBeenCalledOnce());
+    await settle();
+
+    expect(picker).toHaveBeenCalledOnce();
+    const exported = JSON.parse(await handle.writes[0].text());
+    expect(exported.map((item: { title?: string }) => item.title)).toEqual(["Other Window"]);
+    expect(notice()?.textContent).toBe(libraryText.zh_cn.exportAllDone(1, 0));
+    expect(cardTitles()).toEqual(["Other Window"]);
+    expect(error()).toBeNull();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(toasts.seen).toEqual([]);
+    toasts.unsubscribe();
+  });
+
+  it("reports a chosen-location write failure for the whole library without fallback downloading", async () => {
+    seed([template("Archive A", 1001)]);
+    mountDialog();
+    await settle();
+    const handle = fakeHandle("close");
+    const picker = installPicker(async () => handle);
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const toasts = watchToasts();
+
+    await openMore();
+    moreItem(libraryText.zh_cn.exportAll).click();
+    await vi.waitFor(() => expect(error()).toBeTruthy());
+    expect(picker).toHaveBeenCalledOnce();
+    expect(error()?.textContent).toBe(webSaveFailedMessage(
+      "zh_cn",
+      { kind: "all-labels", count: 1, skipped: 0 },
+      "close exploded",
+    ));
+    expect(notice()).toBeNull();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(toasts.seen).toEqual([]);
+    await openMore();
+    expect(moreItem(libraryText.zh_cn.exportAll).disabled).toBe(false);
+    toasts.unsubscribe();
+  });
+
+  it("ignores picker cancellation and reports a save failure for current JSON", async () => {
+    const late = watchLate();
+    mountDialog({
+      batchAvailable: false,
+      onExport: () => ({ status: "save-cancelled" }),
+    });
+    await settle();
+    await chooseExport(libraryText.zh_cn.exportJson);
+    expect(error()).toBeNull();
+    expect(notice()).toBeNull();
+
+    mounted!.$set({ onExport: () => ({ status: "save-failed", detail: "denied" }) });
+    await settle();
+    await chooseExport(libraryText.zh_cn.exportJson);
+    expect(error()?.textContent).toBe(webSaveFailedMessage(
+      "zh_cn",
+      { kind: "label-json" },
+      "denied",
+    ));
+    expect(notice()).toBeNull();
+    expect(late.seen).toEqual([]);
+    late.unsubscribe();
+  });
+
+  it("shows a late current JSON write failure globally with the clicked title and no new dialog error", async () => {
+    const pending = deferred<DesktopExportOutcome>();
+    mountDialog({
+      batchAvailable: false,
+      currentTitle: "旧标题",
+      currentTitleIsAutomatic: false,
+      onExport: () => pending.promise,
+    });
+    await settle();
+    await chooseExport(libraryText.zh_cn.exportJson);
+    closeButton().click();
+    await settle();
+    mounted!.$set({ open: true, currentTitle: "新标题", currentTitleIsAutomatic: false });
+    await settle();
+    const late = watchLate();
+
+    pending.resolve({ status: "save-failed", detail: "NotReadableError: disk gone" });
+    await settle();
+    expect(late.seen).toEqual([{
+      subject: { kind: "label-json", title: "旧标题" },
+      detail: "NotReadableError: disk gone",
+    }]);
+    expect(error()).toBeNull();
+    expect(notice()).toBeNull();
+    late.unsubscribe();
+  });
+
+  it("reports a PNG write failure inline while open and globally after a late close failure", async () => {
+    const late = watchLate();
+    mountDialog({
+      currentTitle: "旧图案",
+      currentTitleIsAutomatic: false,
+      onExportPng: () => ({ status: "save-failed", detail: "denied" }),
+    });
+    await settle();
+    await openExport();
+    moreItem(libraryText.zh_cn.exportPng).click();
+    await settle();
+    expect(document.querySelector(".dialog .error")?.textContent).toBe(
+      webSaveFailedMessage("zh_cn", { kind: "label-png", title: "旧图案" }, "denied"),
+    );
+    expect(late.seen).toEqual([]);
+
+    const pending = deferred<DesktopExportOutcome>();
+    mounted!.$set({ onExportPng: () => pending.promise });
+    await settle();
+    await openExport();
+    moreItem(libraryText.zh_cn.exportPng).click();
+    await settle();
+    closeButton().click();
+    await settle();
+    mounted!.$set({ open: true, currentTitle: "新图案", currentTitleIsAutomatic: false });
+    await settle();
+    pending.resolve({ status: "save-failed", detail: "close exploded" });
+    await settle();
+    expect(late.seen).toEqual([{
+      subject: { kind: "label-png", title: "旧图案" },
+      detail: "close exploded",
+    }]);
+    expect(error()).toBeNull();
+    expect(document.querySelector(".dialog .error")).toBeNull();
+    late.unsubscribe();
+  });
+
+  it("shows a late whole-library write failure globally after the library closes", async () => {
+    seed([template("Archive A", 1001)]);
+    let rejectClose!: (reason?: unknown) => void;
+    const abort = vi.fn(async () => {});
+    const close = vi.fn(() => new Promise<void>((_resolve, reject) => { rejectClose = reject; }));
+    const write = vi.fn(async () => {});
+    const createWritable = vi.fn(async () => ({ write, close, abort }));
+    const handle = { createWritable, write, close, abort, writes: [] as Blob[] };
+    installPicker(async () => handle);
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    mountDialog();
+    await settle();
+    const late = watchLate();
+
+    await openMore();
+    moreItem(libraryText.zh_cn.exportAll).click();
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    closeButton().click();
+    await settle();
+    mounted!.$set({ open: true });
+    await settle();
+    rejectClose(new DOMException("network drive disconnected", "NotReadableError"));
+    await settle();
+    expect(late.seen).toEqual([{
+      subject: { kind: "all-labels", count: 1, skipped: 0 },
+      detail: "NotReadableError: network drive disconnected",
+    }]);
+    expect(abort).toHaveBeenCalledOnce();
+    expect(error()).toBeNull();
+    expect(document.querySelector(".dialog .error")).toBeNull();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    late.unsubscribe();
+  });
+
+  it("blocks duplicate backups and drops a late backup failure after the library closes", async () => {
+    seed([template("Archive", 200)]);
+    let resolveBackup!: (value: LibraryBackupResult | null) => void;
+    const onBackup = vi.fn(() => new Promise<LibraryBackupResult | null>(resolve => {
+      resolveBackup = resolve;
+    }));
+    mountDialog({ onBackup });
+    await settle();
+    const button = document.querySelector<HTMLButtonElement>(".card .backup")!;
+    button.click();
+    button.click();
+    expect(onBackup).toHaveBeenCalledOnce();
+
+    closeButton().click();
+    await settle();
+    mounted!.$set({ open: true });
+    await settle();
+    resolveBackup({ status: "failed", detail: "late failure" });
+    await settle();
+    expect(error()).toBeNull();
+    expect(document.querySelector(".dialog .error")).toBeNull();
+    expect(notice()).toBeNull();
+  });
+
+  it("shows a late chosen-location backup write failure globally with the clicked card title", async () => {
+    seed([template("Archive", 200)]);
+    let resolveBackup!: (value: LibraryBackupResult | null) => void;
+    const onBackup = vi.fn(() => new Promise<LibraryBackupResult | null>(resolve => {
+      resolveBackup = resolve;
+    }));
+    mountDialog({ onBackup });
+    await settle();
+    const late = watchLate();
+    document.querySelector<HTMLButtonElement>(".card .backup")!.click();
+    await settle();
+    closeButton().click();
+    await settle();
+    seed([template("New Archive", 300)]);
+    mounted!.$set({ open: true });
+    await settle();
+    resolveBackup({
+      status: "failed",
+      detail: "NotReadableError: network drive disconnected",
+      writeFailed: true,
+    });
+    await settle();
+    expect(late.seen).toEqual([{
+      subject: { kind: "library-backup", title: "Archive" },
+      detail: "NotReadableError: network drive disconnected",
+    }]);
+    expect(error()).toBeNull();
+    expect(document.querySelector(".dialog .error")).toBeNull();
+    expect(document.querySelector(".dialog .notice")).toBeNull();
+    late.unsubscribe();
+  });
+
+  it("shows a returned backup write failure once after a pending refresh is interrupted by close and reopen", async () => {
+    seed([template("Archive", 200)]);
+    const originalLoad = LocalStoragePersistence.loadLabelsCoordinated.bind(LocalStoragePersistence);
+    type Loaded = Awaited<ReturnType<typeof LocalStoragePersistence.loadLabelsCoordinated>>;
+    let resolveRefresh!: (value: Loaded) => void;
+    let loadCount = 0;
+    vi.spyOn(LocalStoragePersistence, "loadLabelsCoordinated").mockImplementation(async () => {
+      loadCount++;
+      if (loadCount === 2) {
+        return new Promise<Loaded>(resolve => { resolveRefresh = resolve; });
+      }
+      return originalLoad();
+    });
+    const onBackup = vi.fn(async (): Promise<LibraryBackupResult> => ({
+      status: "failed",
+      detail: "NotReadableError: network drive disconnected",
+      writeFailed: true,
+    }));
+    mountDialog({ onBackup });
+    await settle();
+    const late = watchLate();
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const toasts = watchToasts();
+
+    document.querySelector<HTMLButtonElement>(".card .backup")!.click();
+    await vi.waitFor(() => expect(loadCount).toBe(2));
+    expect(onBackup).toHaveBeenCalledOnce();
+
+    closeButton().click();
+    await settle();
+    localStorage.clear();
+    seed([template("New Archive", 300)]);
+    mounted!.$set({ open: true });
+    await settle();
+    expect(loadCount).toBe(3);
+    expect(cardTitles()).toEqual(["New Archive"]);
+
+    resolveRefresh(await originalLoad());
+    await settle();
+    expect(late.seen).toEqual([{
+      subject: { kind: "library-backup", title: "Archive" },
+      detail: "NotReadableError: network drive disconnected",
+    }]);
+    expect(error()).toBeNull();
+    expect(document.querySelector(".dialog .error")).toBeNull();
+    expect(document.querySelector(".dialog .notice")).toBeNull();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(toasts.seen).toEqual([]);
+    late.unsubscribe();
+    toasts.unsubscribe();
+  });
+
+  it("does not emit a late alert for a changed backup after the library closes", async () => {
+    seed([template("Archive", 200)]);
+    let resolveBackup!: (value: LibraryBackupResult | null) => void;
+    const onBackup = vi.fn(() => new Promise<LibraryBackupResult | null>(resolve => {
+      resolveBackup = resolve;
+    }));
+    mountDialog({ onBackup });
+    await settle();
+    const late = watchLate();
+    document.querySelector<HTMLButtonElement>(".card .backup")!.click();
+    await settle();
+    closeButton().click();
+    await settle();
+    mounted!.$set({ open: true });
+    await settle();
+    resolveBackup({ status: "changed" });
+    await settle();
+    expect(late.seen).toEqual([]);
+    expect(error()).toBeNull();
+    expect(document.querySelector(".dialog .error")).toBeNull();
+    late.unsubscribe();
   });
 });

@@ -78,7 +78,7 @@ export type LibraryText = {
  *  surrounding sentence follows the live interface language at render time. */
 export type LibraryBackupFailure =
   | { status: "changed" }
-  | { status: "failed"; detail: string };
+  | { status: "failed"; detail: string; writeFailed?: true };
 
 /** A card backup can also use the native file/share route. Its result is
  *  rendered with the shared export text so cancellation and native failures

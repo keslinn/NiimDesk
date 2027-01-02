@@ -1,11 +1,13 @@
 import { Capacitor } from "@capacitor/core";
+import { notifyDownloadStarted } from "./download_notice";
 
 /**
- * Result of an export request. The browser path keeps the original download
- * and only reports that the download was started; a native host writes the
- * same bytes into its cache and hands the URI and filename to the system
- * share sheet. "shared" therefore means the sheet opened, never that the file
- * was saved or delivered by the chosen application.
+ * Result of an export request. The browser path uses the native save picker
+ * when available and otherwise keeps the original download, which only
+ * reports that the download was started; a native host writes the same bytes
+ * into its cache and hands the URI and filename to the system share sheet.
+ * "shared" therefore means the sheet opened, never that the file was saved or
+ * delivered by the chosen application.
  */
 export type NativeExportOutcome =
   | { status: "shared" }
@@ -14,7 +16,19 @@ export type NativeExportOutcome =
   | { status: "write-failed"; detail: string }
   | { status: "share-failed"; detail: string };
 
-export type FileExportOutcome = { status: "downloaded" } | NativeExportOutcome;
+/** Results unique to saving through the desktop browser file picker. */
+export type SaveFilePickerOutcome =
+  | { status: "saved" }
+  | { status: "save-cancelled" }
+  | { status: "save-failed"; detail: string };
+
+/** Original download/native routes used by every existing export. */
+export type FileExportOutcome =
+  | { status: "downloaded" }
+  | NativeExportOutcome;
+
+/** Outcomes of the four desktop library/editor save-picker entries. */
+export type DesktopExportOutcome = FileExportOutcome | SaveFilePickerOutcome;
 
 type FilesystemPlugin = {
   writeFile(options: {
@@ -134,7 +148,162 @@ const errorDetail = (error: unknown): string => {
       ? `${error.name}: ${message}`
       : message;
   }
+  if (typeof error === "object" && error !== null) {
+    const named = error as { name?: unknown; message?: unknown };
+    const name = typeof named.name === "string" ? named.name : "";
+    const message = typeof named.message === "string" ? named.message : "";
+    if (name || message) {
+      return name && name !== "Error" && message && message !== name
+        ? `${name}: ${message}`
+        : message || name;
+    }
+  }
   return String(error);
+};
+
+type SaveFilePickerOptions = {
+  suggestedName: string;
+  types: Array<{ accept: Record<string, string[]> }>;
+};
+
+type FileSystemWritableLike = {
+  write(data: Blob | BufferSource | string): Promise<void>;
+  close(): Promise<void>;
+  abort?(): Promise<void>;
+};
+
+type FileSystemFileHandleLike = {
+  createWritable(options?: { keepExistingData?: boolean }): Promise<FileSystemWritableLike>;
+};
+
+export type SaveFileSelection =
+  | { kind: "handle"; handle: FileSystemFileHandleLike }
+  | { kind: "cancelled" }
+  | { kind: "unavailable" };
+
+/**
+ * A target chosen before the file bytes are ready. `download` means the
+ * browser has no picker capability (or the picker could not be opened), so
+ * the caller must keep its original anchor download. The picker is invoked
+ * synchronously when this value is created so the browser still sees the
+ * employee's click gesture.
+ */
+export type WebSaveTarget =
+  | { kind: "download" }
+  | { kind: "picker"; selection: Promise<SaveFileSelection> };
+
+type PickerHost = {
+  showSaveFilePicker?: (options: SaveFilePickerOptions) => Promise<FileSystemFileHandleLike>;
+};
+
+const pickerHost = (): { host: PickerHost; picker: NonNullable<PickerHost["showSaveFilePicker"]> } | undefined => {
+  const scoped = (globalThis as { window?: unknown }).window;
+  const host = (typeof scoped === "object" && scoped !== null ? scoped : globalThis) as PickerHost;
+  try {
+    const picker = host.showSaveFilePicker;
+    return typeof picker === "function" ? { host, picker } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const isAbortError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null &&
+  (error as { name?: unknown }).name === "AbortError";
+
+/**
+ * Open the desktop save picker synchronously for one export. It must be
+ * called directly from the click handler before any asynchronous library read,
+ * image encoding or other await. Cancellation is returned as its own result so
+ * callers never fall back to a second download.
+ */
+export const beginWebSaveFile = (
+  filename: string,
+  mime: string,
+  extension: string,
+): WebSaveTarget => {
+  // Native hosts keep their cache/share route untouched. Checking the
+  // platform alone avoids registering or touching Capacitor plugins early.
+  let platform: string;
+  try {
+    platform = Capacitor.getPlatform();
+  } catch {
+    platform = "web";
+  }
+  if (platform !== "web") return { kind: "download" };
+  const available = pickerHost();
+  if (!available) return { kind: "download" };
+  const options: SaveFilePickerOptions = {
+    suggestedName: filename,
+    types: [{ accept: { [mime]: [extension] } }],
+  };
+  try {
+    const selected = available.picker.call(available.host, options);
+    return {
+      kind: "picker",
+      selection: Promise.resolve(selected).then(
+        (handle): SaveFileSelection => ({ kind: "handle", handle }),
+        (error: unknown): SaveFileSelection =>
+          isAbortError(error) ? { kind: "cancelled" } : { kind: "unavailable" },
+      ),
+    };
+  } catch (error) {
+    if (isAbortError(error)) {
+      return { kind: "picker", selection: Promise.resolve({ kind: "cancelled" }) };
+    }
+    return { kind: "download" };
+  }
+};
+
+const writeThroughHandle = async (
+  handle: FileSystemFileHandleLike,
+  blob: Blob,
+): Promise<SaveFilePickerOutcome> => {
+  let writable: FileSystemWritableLike | undefined;
+  try {
+    writable = await handle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+    return { status: "saved" };
+  } catch (error) {
+    if (writable && typeof writable.abort === "function") {
+      try {
+        await writable.abort();
+      } catch {
+        // Best effort: the original write/close failure is the reported cause.
+      }
+    }
+    return { status: "save-failed", detail: errorDetail(error) };
+  }
+};
+
+/**
+ * Commit a prepared Blob to the pre-opened target. The original anchor
+ * download is reused when no picker is available or it cannot be opened, and
+ * its floating notice is emitted only after the click actually started it.
+ * The unavailable path stays synchronous so existing download behavior is
+ * preserved when the picker API is absent.
+ */
+export const commitWebSave = (
+  target: WebSaveTarget,
+  blob: Blob,
+  fallbackDownload: () => void,
+): { status: "downloaded" } | SaveFilePickerOutcome | Promise<{ status: "downloaded" } | SaveFilePickerOutcome> => {
+  if (target.kind === "download") {
+    fallbackDownload();
+    notifyDownloadStarted();
+    return { status: "downloaded" };
+  }
+  return (async () => {
+    const selection = await target.selection;
+    if (selection.kind === "cancelled") return { status: "save-cancelled" };
+    if (selection.kind === "unavailable") {
+      fallbackDownload();
+      notifyDownloadStarted();
+      return { status: "downloaded" };
+    }
+    return writeThroughHandle(selection.handle, blob);
+  })();
 };
 
 /** The Share plugin rejects with "Share canceled" where cancellation is

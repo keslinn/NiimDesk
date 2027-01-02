@@ -89,6 +89,7 @@
   import IconPickerDialog from "$/components/IconPickerDialog.svelte";
   import PropsPanel from "$/components/PropsPanel.svelte";
   import { FileUtils } from "$/utils/file_utils";
+  import { beginWebSaveFile } from "$/utils/file_export";
   import { decodePaperArt, matchesPaper, plainPaper, type PaperArt } from "$/utils/preprint";
   import { isPaperFile, readPortableLabel, stockThumbnail } from "$/utils/paper_file";
   import { EditorSelection } from "$/fabric-object/editor_selection";
@@ -131,6 +132,7 @@
   import PrintDialog from "$/components/PrintDialog.svelte";
   import SaveDialog from "$/components/SaveDialog.svelte";
   import LibraryDialog, { type LibraryImportResult } from "$/components/LibraryDialog.svelte";
+  import DownloadFallbackNotice from "$/components/DownloadFallbackNotice.svelte";
   import DataDialog from "$/components/DataDialog.svelte";
   import FontsDialog from "$/components/FontsDialog.svelte";
   import CanvasContextMenu from "$/components/CanvasContextMenu.svelte";
@@ -6047,6 +6049,15 @@
         detail: libraryProblemDetail(caught),
       };
     };
+    // Open the save target synchronously before the asynchronous archive read
+    // so the picker stays in the employee's click activation. The archive is
+    // still validated against its stored identity before anything is written.
+    const suggested = FileUtils.labelJsonFilename(tpl.title, tpl.timestamp).filename;
+    const webTarget = beginWebSaveFile(suggested, "application/json", ".json");
+    if (webTarget.kind === "picker") {
+      const selection = await webTarget.selection;
+      if (selection.kind === "cancelled") return null;
+    }
     let archive: ExportedLabelTemplate | null;
     try {
       archive = await LocalStoragePersistence.loadLabelForBackup(tpl.id, tpl.storageRaw);
@@ -6055,8 +6066,16 @@
     }
     if (archive === null) return { status: "changed" };
     try {
-      const outcome = await FileUtils.saveLabelAsJson(archive);
-      return outcome.status === "downloaded" ? null : { status: "native", outcome };
+      const outcome = await FileUtils.saveLabelAsJson(archive, { webTarget });
+      if (
+        outcome.status === "downloaded" ||
+        outcome.status === "saved" ||
+        outcome.status === "save-cancelled"
+      ) return null;
+      if (outcome.status === "save-failed") {
+        return { status: "failed", detail: outcome.detail, writeFailed: true };
+      }
+      return { status: "native", outcome };
     } catch (caught) {
       return failed(caught);
     }
@@ -7736,6 +7755,7 @@
       {:else}{topbarLabels.savedToLibrary} · <bdi>{savedNotice.title}</bdi>{/if}{#if hasOutsidePaper} · {topbarLabels.outsidePaperNotSaved}{/if}
     </div>
   {/if}
+  <DownloadFallbackNotice locale={statusLocale} />
   <LibraryDialog
     bind:open={libraryOpen}
     launcher={libraryButton}

@@ -39,7 +39,7 @@ import { labelPresetsText } from "$/locale/label_presets";
 import { fontsDialogText } from "$/locale/fonts_dialog";
 import { dataDialogText } from "$/locale/data_dialog";
 import { libraryText } from "$/locale/library";
-import { fileExportMessage } from "$/locale/file_export";
+import { downloadFallbackMessage, fileExportMessage, webSaveFailedMessage } from "$/locale/file_export";
 import { LibraryProblemError } from "$/utils/library_problems";
 import { replacePromptText } from "$/locale/replace_prompt";
 import { canvasMenuText } from "$/locale/canvas_menu";
@@ -16893,5 +16893,362 @@ describe("editor QR date examples", () => {
     gesture(true);
     await settle();
     expect(toast()?.textContent).toContain("0–9");
+  });
+});
+
+describe("desktop save picker exports", () => {
+  type PickerOptions = {
+    suggestedName: string;
+    types: Array<{ accept: Record<string, string[]> }>;
+  };
+
+  const installPicker = (implementation: (options: PickerOptions) => Promise<unknown>) => {
+    const picker = vi.fn(implementation);
+    Object.defineProperty(window, "showSaveFilePicker", {
+      configurable: true,
+      writable: true,
+      value: picker,
+    });
+    return picker;
+  };
+
+  const fakeHandle = (failure?: "create" | "write" | "close") => {
+    const writes: Blob[] = [];
+    const write = vi.fn(async (data: Blob) => {
+      if (failure === "write") throw new Error("write exploded");
+      writes.push(data);
+    });
+    const close = vi.fn(async () => {
+      if (failure === "close") throw new Error("close exploded");
+    });
+    const abort = vi.fn(async () => {});
+    const createWritable = vi.fn(async () => {
+      if (failure === "create") throw new Error("create exploded");
+      return { write, close, abort };
+    });
+    return { createWritable, write, close, abort, writes };
+  };
+
+  const savedArchive = (title = "Picker Backup", timestamp = 4244) => ({
+    canvas: {
+      version: "7.4.0",
+      objects: [{ type: "Rect", left: 4, top: 4, width: 10, height: 6 }],
+    },
+    label: { printDirection: "left", dpmm: 8, size: { width: 240, height: 96 } },
+    title,
+    timestamp,
+    csvTemplateVersion: 2,
+    csv: { data: "SKU\nA1" },
+  });
+
+  const cardFor = async (title: string) => {
+    await pressEditorButton("Library");
+    const card = await vi.waitFor(() => {
+      const node = [...document.querySelectorAll<HTMLElement>(".dialog .card")]
+        .find(element => element.textContent?.includes(title));
+      expect(node).toBeTruthy();
+      return node!;
+    });
+    return card;
+  };
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, "showSaveFilePicker");
+  });
+
+  it("opens the current JSON picker synchronously and writes the label bytes", async () => {
+    const handle = fakeHandle();
+    const picker = installPicker(async () => handle);
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const before = CanvasUtils.serializeCanvas(canvas);
+    const beforeObjects = canvas.getObjects().map(object => object.type);
+
+    await pressEditorButton("Library");
+    await click(".dialog .export-trigger");
+    const item = button('[data-library-more="export-json"]');
+    item.click();
+    if (picker.mock.calls.length === 0) {
+      expect(document.querySelector(".attachment-dialog .primary")).toBeTruthy();
+      document.querySelector<HTMLButtonElement>(".attachment-dialog .primary")!.click();
+    }
+    // Picker is opened before the first await of the click call chain.
+    expect(picker).toHaveBeenCalledOnce();
+    const options = picker.mock.calls[0][0] as PickerOptions;
+    expect(options.suggestedName).toMatch(/^label_\d+\.json$/);
+    expect(options.types).toEqual([{ accept: { "application/json": [".json"] } }]);
+
+    await vi.waitFor(() => expect(handle.close).toHaveBeenCalledOnce());
+    await settle();
+    expect(handle.writes).toHaveLength(1);
+    const written = JSON.parse(await handle.writes[0].text());
+    expect(written.canvas.objects.map((object: { type: string }) => object.type.toLowerCase())).toEqual(beforeObjects);
+    expect(written.id).toBeUndefined();
+    expect(written.storageRaw).toBeUndefined();
+    expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(anchorClick).not.toHaveBeenCalled();
+    expect(document.querySelector(".dialog .error")).toBeNull();
+    expect(document.querySelector(".dialog .notice")).toBeNull();
+  });
+
+  it("opens the PNG picker synchronously before encoding and writes the PNG bytes", async () => {
+    const handle = fakeHandle();
+    const order: string[] = [];
+    const picker = installPicker(async (options) => {
+      order.push("picker");
+      expect(options.suggestedName).toMatch(/^(Untitled|label_\d+|[^/]+)\.png$/);
+      expect(options.types).toEqual([{ accept: { "image/png": [".png"] } }]);
+      return handle;
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (callback) {
+      order.push("toBlob");
+      callback(new Blob(["picked-png"], { type: "image/png" }));
+    });
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const before = CanvasUtils.serializeCanvas(canvas);
+    const active = canvas.getActiveObject();
+
+    await pressEditorButton("Library");
+    await click(".dialog .export-trigger");
+    button('[data-library-more="export-png"]').click();
+    expect(picker).toHaveBeenCalledOnce();
+    expect(order).toEqual(["picker"]);
+
+    await vi.waitFor(() => expect(handle.close).toHaveBeenCalledOnce());
+    await settle();
+    expect(order).toEqual(["picker", "toBlob"]);
+    expect(handle.writes).toHaveLength(1);
+    expect(handle.writes[0].type).toBe("image/png");
+    expect(await handle.writes[0].text()).toBe("picked-png");
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(anchorClick).not.toHaveBeenCalled();
+    expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
+    expect(canvas.getActiveObject()).toBe(active);
+    expect(document.querySelector(".dialog .error")).toBeNull();
+    expect(document.querySelector(".dialog .notice")).toBeNull();
+  });
+
+  it("opens the backup picker synchronously before loading the stored archive and leaves the editor untouched", async () => {
+    localStorage.setItem("saved_label_4244_0_archive", JSON.stringify(savedArchive()));
+    const handle = fakeHandle();
+    const order: string[] = [];
+    const originalLoad = LocalStoragePersistence.loadLabelForBackup.bind(LocalStoragePersistence);
+    const load = vi.spyOn(LocalStoragePersistence, "loadLabelForBackup")
+      .mockImplementation((id, raw) => {
+        order.push("load");
+        return originalLoad(id, raw);
+      });
+    const picker = installPicker(async (options) => {
+      order.push("picker");
+      expect(options).toEqual({
+        suggestedName: "Picker Backup.json",
+        types: [{ accept: { "application/json": [".json"] } }],
+      });
+      return handle;
+    });
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const card = await cardFor("Picker Backup");
+    const before = CanvasUtils.serializeCanvas(canvas);
+    const chipBefore = chip();
+
+    card.querySelector<HTMLButtonElement>("button.backup")!.click();
+    expect(picker).toHaveBeenCalledOnce();
+    expect(order).toEqual(["picker"]);
+
+    await vi.waitFor(() => expect(handle.close).toHaveBeenCalledOnce());
+    await settle();
+    expect(order).toEqual(["picker", "load"]);
+    expect(load).toHaveBeenCalledOnce();
+    expect(handle.writes).toHaveLength(1);
+    const written = JSON.parse(await handle.writes[0].text());
+    expect(written).toMatchObject({
+      title: "Picker Backup",
+      timestamp: 4244,
+      csv: savedArchive().csv,
+    });
+    expect(written.id).toBeUndefined();
+    expect(written.storageRaw).toBeUndefined();
+    expect(CanvasUtils.serializeCanvas(canvas)).toEqual(before);
+    expect(chip()).toBe(chipBefore);
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(anchorClick).not.toHaveBeenCalled();
+    expect(document.querySelector(".dialog .error")).toBeNull();
+    expect(document.querySelector(".dialog .notice")).toBeNull();
+  });
+
+  it("stops a cancelled backup picker without loading, downloading, or reporting", async () => {
+    localStorage.setItem("saved_label_4244_0_archive", JSON.stringify(savedArchive()));
+    const load = vi.spyOn(LocalStoragePersistence, "loadLabelForBackup");
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const picker = installPicker(async () => {
+      throw new DOMException("cancelled", "AbortError");
+    });
+    const card = await cardFor("Picker Backup");
+
+    card.querySelector<HTMLButtonElement>("button.backup")!.click();
+    expect(picker).toHaveBeenCalledOnce();
+    await settle();
+    expect(load).not.toHaveBeenCalled();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(anchorClick).not.toHaveBeenCalled();
+    expect(document.querySelector(".dialog .error")).toBeNull();
+    expect(document.querySelector(".dialog .notice")).toBeNull();
+    expect(document.querySelector("[data-download-fallback-notice]")).toBeNull();
+  });
+
+  it("reports a changed archive without touching the chosen target", async () => {
+    localStorage.setItem("saved_label_4244_0_archive", JSON.stringify(savedArchive("Original backup")));
+    const handle = fakeHandle();
+    const picker = installPicker(async () => handle);
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const card = await cardFor("Original backup");
+    localStorage.setItem("saved_label_4244_0_archive", JSON.stringify(savedArchive("Updated backup")));
+
+    card.querySelector<HTMLButtonElement>("button.backup")!.click();
+    expect(picker).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(document.querySelector(".dialog .error")?.textContent)
+      .toBe(libraryText.zh_cn.backupChanged));
+    expect(handle.createWritable).not.toHaveBeenCalled();
+    expect(handle.writes).toEqual([]);
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(anchorClick).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-download-fallback-notice]")).toBeNull();
+  });
+
+  it("reports a chosen-location backup write failure without a duplicate download", async () => {
+    localStorage.setItem("saved_label_4244_0_archive", JSON.stringify(savedArchive()));
+    const handle = fakeHandle("write");
+    const picker = installPicker(async () => handle);
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const card = await cardFor("Picker Backup");
+
+    card.querySelector<HTMLButtonElement>("button.backup")!.click();
+    expect(picker).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(document.querySelector(".dialog .error")?.textContent)
+      .toBe(libraryText.zh_cn.backupFailed("write exploded")));
+    expect(handle.abort).toHaveBeenCalledOnce();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(anchorClick).not.toHaveBeenCalled();
+    expect(document.querySelector(".dialog .notice")).toBeNull();
+    expect(document.querySelector("[data-download-fallback-notice]")).toBeNull();
+    expect(document.querySelector("[data-web-save-late-notice]")).toBeNull();
+  });
+
+  it("shows a late backup write failure globally after the library closes", async () => {
+    localStorage.setItem("saved_label_4244_0_archive", JSON.stringify(savedArchive()));
+    let rejectClose!: (reason?: unknown) => void;
+    const abort = vi.fn(async () => {});
+    const close = vi.fn(() => new Promise<void>((_resolve, reject) => { rejectClose = reject; }));
+    const write = vi.fn(async () => {});
+    const createWritable = vi.fn(async () => ({ write, close, abort }));
+    const handle = { createWritable, write, close, abort };
+    installPicker(async () => handle);
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unused");
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const card = await cardFor("Picker Backup");
+
+    card.querySelector<HTMLButtonElement>("button.backup")!.click();
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    button(".dialog .dialog-close").click();
+    await settle();
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    rejectClose(new DOMException("network drive disconnected", "NotReadableError"));
+    await vi.waitFor(() => expect(document.querySelector<HTMLElement>("[data-web-save-late-notice]")?.textContent?.trim())
+      .toBe(webSaveFailedMessage(
+        "zh_cn",
+        { kind: "library-backup", title: "Picker Backup" },
+        "NotReadableError: network drive disconnected",
+      )));
+    expect(abort).toHaveBeenCalledOnce();
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(anchorClick).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector(".dialog .error")).toBeNull();
+  });
+
+  it("does not show a late alert for a backup read failure after the library closes", async () => {
+    localStorage.setItem("saved_label_4244_0_archive", JSON.stringify(savedArchive()));
+    let rejectLoad!: (reason?: unknown) => void;
+    const pendingLoad = new Promise<never>((_resolve, reject) => { rejectLoad = reject; });
+    const load = vi.spyOn(LocalStoragePersistence, "loadLabelForBackup")
+      .mockReturnValue(pendingLoad as never);
+    const handle = fakeHandle();
+    installPicker(async () => handle);
+    const card = await cardFor("Picker Backup");
+
+    card.querySelector<HTMLButtonElement>("button.backup")!.click();
+    await vi.waitFor(() => expect(load).toHaveBeenCalledOnce());
+    button(".dialog .dialog-close").click();
+    await settle();
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    rejectLoad(new Error("storage read exploded"));
+    await settle();
+    expect(handle.createWritable).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-web-save-late-notice]")).toBeNull();
+  });
+
+  it("shows a bilingual floating notice after the ordinary fallback download starts", async () => {
+    Reflect.deleteProperty(window, "showSaveFilePicker");
+    const downloads: Blob[] = [];
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      downloads.push(blob as Blob);
+      return `blob:fallback-${downloads.length}`;
+    });
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    await pressEditorButton("Library");
+    await click(".dialog .export-trigger");
+    button('[data-library-more="export-json"]').click();
+    if (document.querySelector(".attachment-dialog .primary")) {
+      await click(".attachment-dialog .primary");
+    }
+    await vi.waitFor(() => expect(downloads).toHaveLength(1));
+    await settle();
+    expect(anchorClick).toHaveBeenCalledOnce();
+    expect(createUrl).toHaveBeenCalledOnce();
+    const notice = document.querySelector<HTMLElement>("[data-download-fallback-notice]");
+    expect(notice?.textContent?.trim()).toBe(downloadFallbackMessage("zh_cn"));
+    expect(notice?.getAttribute("role")).toBe("status");
+    expect(notice?.getAttribute("aria-live")).toBe("polite");
+    expect(notice?.getAttribute("aria-atomic")).toBe("true");
+    expect(notice?.getAttribute("lang")).toBe("zh-CN");
+    expect(document.querySelector(".dialog .error")).toBeNull();
+
+    localStorage.setItem("locale", "en");
+    window.dispatchEvent(new StorageEvent("storage", { key: "locale", newValue: "en" }));
+    await settle();
+    const english = document.querySelector<HTMLElement>("[data-download-fallback-notice]");
+    expect(english?.textContent?.trim()).toBe(downloadFallbackMessage("en"));
+    expect(english?.getAttribute("lang")).toBe("en");
+  });
+
+  it("falls back to the ordinary download and notice when the picker rejects opening", async () => {
+    installPicker(async () => {
+      throw new DOMException("blocked", "NotAllowedError");
+    });
+    const downloads: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      downloads.push(blob as Blob);
+      return `blob:fallback-${downloads.length}`;
+    });
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    await pressEditorButton("Library");
+    await click(".dialog .export-trigger");
+    button('[data-library-more="export-json"]').click();
+    if (document.querySelector(".attachment-dialog .primary")) {
+      await click(".attachment-dialog .primary");
+    }
+    await vi.waitFor(() => expect(downloads).toHaveLength(1));
+    await vi.waitFor(() => expect(document.querySelector("[data-download-fallback-notice]")).toBeTruthy());
+    expect(anchorClick).toHaveBeenCalledOnce();
+    expect(downloads[0].type).toBe("application/json");
+    expect(document.querySelector(".dialog .error")).toBeNull();
   });
 });

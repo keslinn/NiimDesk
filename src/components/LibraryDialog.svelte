@@ -22,8 +22,17 @@
     type LibraryNotice,
     type LibraryText,
   } from "$/locale/library";
-  import { fileExportMessage, type ExportSubject } from "$/locale/file_export";
-  import type { FileExportOutcome, NativeExportOutcome } from "$/utils/file_export";
+  import {
+    fileExportMessage,
+    webSaveFailedMessage,
+    type ExportSubject,
+  } from "$/locale/file_export";
+  import {
+    beginWebSaveFile,
+    type DesktopExportOutcome,
+    type NativeExportOutcome,
+    type WebSaveTarget,
+  } from "$/utils/file_export";
   import {
     libraryImportProblemFrom,
     libraryProblemDetail,
@@ -33,6 +42,7 @@
   } from "$/utils/library_problems";
   import { LocalStoragePersistence, sameArchive, type ArchiveTarget, type DeleteLabelResult, type LoadedLabelTemplate } from "$/utils/persistence";
   import { FileUtils } from "$/utils/file_utils";
+  import { notifyWebSaveFailed } from "$/utils/download_notice";
   import {
     focusRoving,
     gridColumns,
@@ -75,8 +85,8 @@
     onExport: (
       includeCsv: boolean,
       includeFonts: boolean,
-    ) => void | FileExportOutcome | Promise<void | FileExportOutcome>;
-    onExportPng: () => void | FileExportOutcome | Promise<void | FileExportOutcome>;
+    ) => void | DesktopExportOutcome | Promise<void | DesktopExportOutcome>;
+    onExportPng: () => void | DesktopExportOutcome | Promise<void | DesktopExportOutcome>;
     onCopyLink: (
       includeCsv: boolean,
       includeFonts: boolean,
@@ -122,9 +132,11 @@
   type DialogError =
     | { kind: "backup"; failure: LibraryBackupFailure }
     | { kind: "problem"; problem: LibraryProblem; deleted?: boolean }
-    | { kind: "native-export"; outcome: NativeExportOutcome; subject: ExportSubject };
+    | { kind: "native-export"; outcome: NativeExportOutcome; subject: ExportSubject }
+    | { kind: "web-export"; detail: string; subject: ExportSubject };
 
   type NativeExportNotice = { outcome: NativeExportOutcome; subject: ExportSubject };
+  type WebSaveFailureNotice = { detail: string; subject: ExportSubject };
   /** A completed browser download of the whole library. The count and skipped
    *  number are the actual stored records read for this export. */
   type ExportAllNotice = { count: number; skipped: number } | { empty: true; skipped: number };
@@ -205,6 +217,9 @@
   let error = $state<DialogError | null>(null);
   let exportNotice = $state<NativeExportNotice | null>(null);
   let nativePngError = $state<NativeExportNotice | null>(null);
+  let webPngError = $state<WebSaveFailureNotice | null>(null);
+  let jsonBusy = $state(false);
+  let backupBusy = $state(false);
   let importResult = $state<LibraryImportResult>();
   let importAttempt = 0;
   let exportAllNotice = $state<ExportAllNotice | null>(null);
@@ -235,6 +250,7 @@
     error = { kind: "problem", problem };
     exportNotice = null;
     nativePngError = null;
+    webPngError = null;
     clearListNotices();
   };
   const caughtProblem = (
@@ -249,6 +265,13 @@
       notice.subject,
     );
 
+  const webExportMessage = (notice: WebSaveFailureNotice): string =>
+    webSaveFailedMessage(
+      labels.lang === "zh-CN" ? "zh_cn" : "en",
+      notice.subject,
+      notice.detail,
+    );
+
   const documentSubject = (kind: "label-json" | "label-png"): ExportSubject => ({
     kind,
     title: currentTitleIsAutomatic || currentTitle.trim() === "" ? undefined : currentTitle.trim(),
@@ -259,6 +282,15 @@
     title: template.title?.trim() || undefined,
   });
 
+  const reportLateWebSave = (
+    outcome: DesktopExportOutcome | void,
+    subject: ExportSubject,
+  ) => {
+    if (outcome?.status === "save-failed") {
+      notifyWebSaveFailed(subject, outcome.detail);
+    }
+  };
+
   /**
    * Accepted browser downloads keep their previous UI (no new notice). A
    * native result only updates the window after the awaited write/share call;
@@ -266,11 +298,22 @@
    * alerts.
    */
   const reportExport = (
-    outcome: FileExportOutcome | void,
+    outcome: DesktopExportOutcome | void,
     subject: ExportSubject,
     png = false,
   ): void => {
-    if (!outcome || outcome.status === "downloaded") return;
+    if (
+      !outcome ||
+      outcome.status === "downloaded" ||
+      outcome.status === "saved" ||
+      outcome.status === "save-cancelled"
+    ) return;
+    if (outcome.status === "save-failed") {
+      const failure: WebSaveFailureNotice = { detail: outcome.detail, subject };
+      if (png) webPngError = failure;
+      else error = { kind: "web-export", ...failure };
+      return;
+    }
     const notice: NativeExportNotice = { outcome, subject };
     if (outcome.status === "shared" || outcome.status === "cancelled") {
       exportNotice = notice;
@@ -324,7 +367,7 @@
   };
 
   $effect(() => {
-    if (!error && !pngError && !nativePngError) return;
+    if (!error && !pngError && !nativePngError && !webPngError) return;
     void revealError();
   });
 
@@ -353,8 +396,11 @@
       error = null;
       exportNotice = null;
       nativePngError = null;
+      webPngError = null;
       exportAllNotice = null;
       exportAllBusy = false;
+      jsonBusy = false;
+      backupBusy = false;
       usedSpaceLoaded = false;
       currentCardKey = null;
       lastCardIndex = 0;
@@ -371,9 +417,12 @@
       error = null;
       pngError = null;
       nativePngError = null;
+      webPngError = null;
       exportNotice = null;
       exportAllNotice = null;
       exportAllBusy = false;
+      jsonBusy = false;
+      backupBusy = false;
       usedSpaceLoaded = false;
       pngBusy = false;
       copyToken++;
@@ -570,24 +619,45 @@
   };
 
   const backup = async (tpl: LoadedLabelTemplate) => {
+    if (backupBusy) return;
+    const generation = dialogGeneration;
+    const active = () => open && generation === dialogGeneration;
+    const subject = backupSubject(tpl);
+    const reportLateWriteFailure = (result: LibraryBackupResult | null) => {
+      if (result?.status === "failed" && result.writeFailed) {
+        notifyWebSaveFailed(subject, result.detail);
+      }
+    };
+    backupBusy = true;
     error = null;
     exportNotice = null;
     clearListNotices();
     try {
       const result = await onBackup(tpl);
+      if (!active()) {
+        reportLateWriteFailure(result);
+        return;
+      }
       if (!result) return;
       if (result.status === "native") {
-        reportExport(result.outcome, backupSubject(tpl));
+        reportExport(result.outcome, subject);
         return;
       }
       // A card may be stale after another tab changed or removed the record.
       // Refresh first so the next click uses the current card; the failure
       // detail is rendered in whichever language is live afterwards.
       await refresh();
+      if (!active()) {
+        reportLateWriteFailure(result);
+        return;
+      }
       error = { kind: "backup", failure: result };
     } catch (caught) {
+      if (!active()) return;
       await refresh();
-      showError(caughtProblem(caught, (detail) => ({ code: "unknown", detail })));
+      if (active()) showError(caughtProblem(caught, (detail) => ({ code: "unknown", detail })));
+    } finally {
+      if (generation === dialogGeneration) backupBusy = false;
     }
   };
 
@@ -602,36 +672,47 @@
   });
 
   const runExport = async (
-    action: () => void | FileExportOutcome | Promise<void | FileExportOutcome>,
+    action: () => void | DesktopExportOutcome | Promise<void | DesktopExportOutcome>,
     subject: ExportSubject,
   ) => {
+    if (jsonBusy) return;
     const token = dialogGeneration;
+    jsonBusy = true;
     error = null;
     exportNotice = null;
+    nativePngError = null;
+    webPngError = null;
     clearListNotices();
     try {
       const outcome = await action();
       if (open && token === dialogGeneration) reportExport(outcome, subject);
+      else reportLateWebSave(outcome, subject);
     } catch (caught) {
       if (open && token === dialogGeneration) {
         showError(caughtProblem(caught, (detail) => ({ code: "export-json-failed", detail })));
       }
+    } finally {
+      if (token === dialogGeneration) jsonBusy = false;
     }
   };
 
   const exportPng = async () => {
     if (pngBusy) return;
     const generation = dialogGeneration;
+    const subject = documentSubject("label-png");
     pngBusy = true;
     pngError = null;
     nativePngError = null;
+    webPngError = null;
     error = null;
     exportNotice = null;
     clearListNotices();
     try {
       const outcome = await onExportPng();
       if (open && generation === dialogGeneration) {
-        reportExport(outcome, documentSubject("label-png"), true);
+        reportExport(outcome, subject, true);
+      } else {
+        reportLateWebSave(outcome, subject);
       }
     } catch (caught) {
       if (open && generation === dialogGeneration) {
@@ -650,7 +731,31 @@
     pngError = null;
     exportNotice = null;
     nativePngError = null;
+    webPngError = null;
     clearListNotices();
+
+    // Open the save target before the asynchronous storage read only when the
+    // visible list has labels, so the picker stays in the employee's click
+    // activation. An actually empty library must read storage first and must
+    // never open a picker for an export with nothing to write. The filename
+    // timestamp is shared with the later Blob commit.
+    const timestamp = FileUtils.timestamp();
+    const filename = `labels_${timestamp}.json`;
+    let webTarget: WebSaveTarget | undefined;
+    if (cards.length > 0) {
+      webTarget = beginWebSaveFile(filename, "application/json", ".json");
+      if (webTarget.kind === "picker") {
+        const selection = await webTarget.selection;
+        if (!open || generation !== dialogGeneration) {
+          if (generation === dialogGeneration) exportAllBusy = false;
+          return;
+        }
+        if (selection.kind === "cancelled") {
+          exportAllBusy = false;
+          return;
+        }
+      }
+    }
 
     let library: Awaited<ReturnType<typeof LocalStoragePersistence.loadLabelsCoordinated>>;
     try {
@@ -679,18 +784,25 @@
       exportAllBusy = false;
       return;
     }
+    const subject: ExportSubject = {
+      kind: "all-labels",
+      count: library.labels.length,
+      skipped,
+    };
 
     try {
-      const outcome = await FileUtils.saveLabelsAsJson(library.labels);
-      if (!open || generation !== dialogGeneration) return;
-      if (outcome.status === "downloaded") {
+      const outcome = await FileUtils.saveLabelsAsJson(
+        library.labels,
+        webTarget ? { webTarget, timestamp } : { timestamp },
+      );
+      if (!open || generation !== dialogGeneration) {
+        reportLateWebSave(outcome, subject);
+        return;
+      }
+      if (outcome.status === "downloaded" || outcome.status === "saved") {
         exportAllNotice = { count: library.labels.length, skipped };
       } else {
-        reportExport(outcome, {
-          kind: "all-labels",
-          count: library.labels.length,
-          skipped,
-        });
+        reportExport(outcome, subject);
       }
     } catch (caught) {
       if (open && generation === dialogGeneration) {
@@ -840,6 +952,7 @@
 
   async function beginAction(action: Action) {
     closeMenu();
+    if (action === "json" && jsonBusy) return;
     const identity = documentIdentity;
     const generation = dialogGeneration;
     const current = () => open && identity === documentIdentity && generation === dialogGeneration;
@@ -927,7 +1040,7 @@
         {#if archiveWarning && !error}
           <div class="error archive-warning" role="alert">{archiveWarning}</div>
         {/if}
-        {#if error || pngError || nativePngError || reopenedDeleteError}
+        {#if error || pngError || nativePngError || webPngError || reopenedDeleteError}
           <div class="alerts" bind:this={errorEl}>
             {#if reopenedDeleteError}
               <div class="error" role="alert">
@@ -942,6 +1055,8 @@
                 <div class="error" role="alert">{libraryBackupText(labels, error.failure)}</div>
               {:else if error.kind === "native-export"}
                 <div class="error" role="alert">{exportMessage(error)}</div>
+              {:else if error.kind === "web-export"}
+                <div class="error" role="alert">{webExportMessage(error)}</div>
               {:else}
                 <div class="error" role="alert">{error.deleted ? labels.deletedBeforeRefreshError + " " : ""}{labels.problem(error.problem)}</div>
               {/if}
@@ -951,6 +1066,9 @@
             {/if}
             {#if nativePngError}
               <div class="error" role="alert">{exportMessage(nativePngError)}</div>
+            {/if}
+            {#if webPngError}
+              <div class="error" role="alert">{webExportMessage(webPngError)}</div>
             {/if}
           </div>
         {/if}

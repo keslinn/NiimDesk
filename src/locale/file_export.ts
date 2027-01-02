@@ -92,7 +92,41 @@ export const fileExportText = {
   },
 } as const satisfies Record<InterfaceLocale, FileExportText>;
 
-/** Render one native export result in the live interface language. */
+/** Desktop browser save-picker failure and fallback-download notice. Kept
+ *  separate from the native share-sheet text so neither route claims the
+ *  other's delivery state. */
+export type WebFileExportText = {
+  readonly saveFailed: (subject: string, detail: string) => string;
+  readonly downloadStarted: string;
+};
+
+export const webFileExportText = {
+  zh_cn: {
+    saveFailed: (subject, detail) =>
+      `无法将${subject}写入所选位置：${detail}；文件未保存，当前内容未改动。`,
+    downloadStarted: "已发起下载，通常保存在“下载”文件夹。",
+  },
+  en: {
+    saveFailed: (subject, detail) =>
+      `Could not write the ${subject} to the chosen location: ${detail}; the file was not saved and the current content was not changed.`,
+    downloadStarted:
+      "Download started. It is usually saved in the “Downloads” folder.",
+  },
+} as const satisfies Record<InterfaceLocale, WebFileExportText>;
+
+export const webSaveFailedMessage = (
+  locale: InterfaceLocale,
+  subject: ExportSubject,
+  detail: string,
+): string =>
+  localizedLabels(webFileExportText, locale).saveFailed(
+    subjectText(subject, locale === "en"),
+    detail,
+  );
+
+export const downloadFallbackMessage = (locale: InterfaceLocale): string =>
+  localizedLabels(webFileExportText, locale).downloadStarted;
+
 export const fileExportMessage = (
   locale: InterfaceLocale,
   outcome: NativeExportOutcome,
