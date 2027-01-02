@@ -74,9 +74,15 @@ describe("Windows source and workflow controls", () => {
     expect(() => checkWorkflowTexts({
       build: build.replace("persist-credentials: false", "persist-credentials: true"), draft, ci, deploy,
     })).toThrow(/persisted credentials/);
-    expect(() => checkWorkflowTexts({
-      build, draft: draft.replace("actions/upload-artifact", "actions/upload-artifact"), ci, deploy,
-    })).not.toThrow();
+    const allowedUpload = "actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f";
+    const previousUpload = "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02";
+    const uploads = [...build.matchAll(/uses: (actions\/upload-artifact@[0-9a-f]{40})/g)];
+    expect(uploads.map(match => match[1])).toEqual([allowedUpload, allowedUpload, allowedUpload]);
+    for (const match of uploads) {
+      const offset = match.index!;
+      const changed = build.slice(0, offset) + build.slice(offset).replace(allowedUpload, previousUpload);
+      expect(() => checkWorkflowTexts({ build: changed, draft, ci, deploy })).toThrow(/pinned to known commit/);
+    }
     expect(() => checkWorkflowTexts({
       build: `${build}\n# \${{ secrets.TOKEN }}\n`, draft, ci, deploy,
     })).toThrow(/secrets context/);

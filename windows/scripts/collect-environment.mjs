@@ -3,6 +3,7 @@
 // Windows variant build. Runs on the Windows runner only.
 // Usage: node windows/scripts/collect-environment.mjs --variant standard|native --out <json> [--commit <sha>]
 
+import { ACTION_PINS } from "./lib/workflow-checks.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,11 +21,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const WINDOWS_DIR = resolve(HERE, "..");
 const REPO_ROOT = resolve(WINDOWS_DIR, "..");
 
-export const ACTION_PINS = {
-  checkout: "3d3c42e5aac5ba805825da76410c181273ba90b1",
-  setupNode: "949feb2413d6458794dcd2491c4babbbce0c15c1",
-  uploadArtifact: "ea165f8d65b6e75b540449e92b4886f43607fa02",
-};
+export { ACTION_PINS };
 
 function parseArgs(argv) {
   const result = {};

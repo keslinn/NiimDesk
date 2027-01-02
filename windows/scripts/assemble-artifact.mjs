@@ -4,6 +4,7 @@
 // SHA256SUMS.txt and release-manifest.json. No recompilation or repacking.
 // Usage: node windows/scripts/assemble-artifact.mjs --standard-dir <dir> --native-dir <dir> --out <dir> --version <v> --commit <sha> --run-id <id> --run-attempt <n>
 
+import { ACTION_PINS } from "./lib/workflow-checks.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -125,7 +126,7 @@ function main() {
         `${variant} Cargo.lock hash differs from checked source`);
       requireCondition(env.locks.packageLockSha256 === fileEntry(resolve(REPO_ROOT, "package-lock.json")).sha256,
         `${variant} package-lock.json hash differs from checked source`);
-      requireCondition(env.actions.uploadArtifact === "ea165f8d65b6e75b540449e92b4886f43607fa02",
+      requireCondition(env.actions.uploadArtifact === ACTION_PINS.uploadArtifact,
         `${variant} upload-artifact pin mismatch`);
       validateMsvcEvidence(env.toolchain?.msvc, `${variant} environment MSVC/SDK toolchain`);
     }

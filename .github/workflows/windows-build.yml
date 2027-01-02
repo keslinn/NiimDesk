@@ -162,7 +162,7 @@ jobs:
         shell: pwsh
         run: node windows/scripts/runtime-verify.mjs --variant standard --exe "$env:RUNNER_TEMP/unpacked-standard/NiimDesk.exe" --evidence "$env:RUNNER_TEMP/artifact/evidence/standard-runtime.json"
       - name: Upload immutable Standard build artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: niimdesk-v${{ inputs.version }}-${{ inputs.commit }}-standard
           path: ${{ runner.temp }}/artifact
@@ -245,7 +245,7 @@ jobs:
         shell: pwsh
         run: node windows/scripts/runtime-verify.mjs --variant native --exe "$env:RUNNER_TEMP/unpacked-native/NiimDesk-Native.exe" --evidence "$env:RUNNER_TEMP/artifact/evidence/native-runtime.json"
       - name: Upload immutable Native build artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: niimdesk-v${{ inputs.version }}-${{ inputs.commit }}-native
           path: ${{ runner.temp }}/artifact
@@ -294,7 +294,7 @@ jobs:
           INPUT_COMMIT: ${{ inputs.commit }}
         run: node windows/scripts/verify-artifact.mjs --dir "$env:RUNNER_TEMP/final-artifact" --version "$env:INPUT_VERSION" --commit "$env:INPUT_COMMIT" --run-id "${env:GITHUB_RUN_ID}"
       - name: Upload immutable final release artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: niimdesk-v${{ inputs.version }}-${{ inputs.commit }}-windows-x64
           path: ${{ runner.temp }}/final-artifact

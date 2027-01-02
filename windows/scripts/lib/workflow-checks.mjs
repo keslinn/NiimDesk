@@ -8,7 +8,7 @@ import { MSVC_TOOLSET_FAMILY, WINDOWS_SDK_VERSION } from "./toolchain.mjs";
 export const ACTION_PINS = {
   checkout: "3d3c42e5aac5ba805825da76410c181273ba90b1",
   setupNode: "949feb2413d6458794dcd2491c4babbbce0c15c1",
-  uploadArtifact: "ea165f8d65b6e75b540449e92b4886f43607fa02",
+  uploadArtifact: "bbbca2ddaa5d8feaa63e36b76fdaad77386f024f",
 };
 
 export const PINNED_NODE_VERSION = "22.22.0";
@@ -234,7 +234,7 @@ export function checkWorkflowTexts({ build, draft, ci, deploy }) {
   check(`build assemble runs on ${PINNED_WINDOWS_RUNNER}`, /runs-on:\s*windows-2025/.test(assembleJob));
   check("build workflow pins Rust 1.90.0", /RUSTUP_TOOLCHAIN:\s*"1\.90\.0"/.test(build) && /rustup toolchain install 1\.90\.0/.test(build));
   check("build workflow downloads via gh CLI", /gh run download/.test(build));
-  check("build workflow uses pinned upload-artifact v4.6.2", (build.match(/actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02/g) ?? []).length === 3);
+  check("build workflow uses pinned upload-artifact v7.0.0", build.split(`actions/upload-artifact@${ACTION_PINS.uploadArtifact}`).length - 1 === 3);
   check("build workflow uploads immutable artifacts", (build.match(/overwrite:\s*false/g) ?? []).length >= 3 &&
     (build.match(/if-no-files-found:\s*error/g) ?? []).length >= 3 && /retention-days:\s*14/.test(build));
   check("build assemble job only reads actions", /actions:\s*read/.test(assembleJob) &&
